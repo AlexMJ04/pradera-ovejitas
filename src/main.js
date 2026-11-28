@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { createSkyDome } from './meshHelpers.js?v=11';
-import { createFarmerPlayer, getBoyPoeticDialogue } from './models.js?v=11';
+import { createSkyDome } from './meshHelpers.js?v=12';
+import { createFarmerPlayer, getBoyPoeticDialogue } from './models.js?v=12';
 import {
   buildExteriorWorld, buildHouseF1World, buildHouseF2World,
   buildBarnWorld, buildCoopWorld
-} from './worlds.js?v=11';
-import { createUI } from './ui.js?v=11';
-import { createMinigameManager } from './minigames.js?v=11';
+} from './worlds.js?v=12';
+import { createUI } from './ui.js?v=12';
+import { createMinigameManager } from './minigames.js?v=12';
 
 // --- AUDIO MANAGER (Gesture-safe) ---
 function createAudioManager() {
@@ -428,10 +428,10 @@ function applyDayNight(forceSync = false) {
       hemiLight.intensity = 0.78;
       scene.background = new THREE.Color(minigames.getSkyColor());
       if (isOutdoorMG) {
-        scene.fog.color.setHex(0x356e2c);
-        skyDome.mat.uniforms.uTopColor.value.setHex(0x4a9ee0);
-        skyDome.mat.uniforms.uHorizonColor.value.setHex(0xcbeeff);
-        skyDome.mat.uniforms.uBottomColor.value.setHex(0x356e2c);
+        scene.fog.color.setHex(0xbde6ff);
+        skyDome.mat.uniforms.uTopColor.value.setHex(0x3a94e8);
+        skyDome.mat.uniforms.uHorizonColor.value.setHex(0xd8f3ff);
+        skyDome.mat.uniforms.uBottomColor.value.setHex(0x87ceeb);
       }
     }
     return;

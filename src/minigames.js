@@ -263,15 +263,21 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
     ui.setControlsVisible(true);
 
     const matGrass = makeMat(0x3f8034, 0.94);
-    const matOuterGrass = makeMat(0x356e2c, 0.95);
     const matWood = makeWoodPlankMat(0x855734, 2, 2);
     const matTrunk = makeMat(0x693f24, 0.9);
     const matLeaf = makeMat(0x468f3b, 0.88);
     const matStone = makeMat(0x7c8287, 0.88);
+    const matCloud = makeEmissiveMat(0xffffff, 0xf2f9ff, 0.35);
 
-    addBox(stageGroup, [120, 0.5, 120], [0, -0.3, 0], matOuterGrass);
     addBox(stageGroup, [34, 0.4, 34], [0, -0.2, 0], matGrass);
     addBreezeGrass(stageGroup, 300, 10.2);
+
+    // Sunny sky clouds in the background
+    for (const [cx, cy, cz] of [[-12, 9.5, -22], [4, 10.5, -24], [18, 9.0, -20], [-20, 8.5, -14]]) {
+      addSphere(stageGroup, 2.2, [cx, cy, cz], matCloud, [1.5, 0.7, 1.0], 10, 8);
+      addSphere(stageGroup, 1.6, [cx + 2.0, cy - 0.2, cz + 0.4], matCloud, [1.3, 0.65, 1.0], 10, 8);
+      addSphere(stageGroup, 1.5, [cx - 1.9, cy - 0.3, cz - 0.2], matCloud, [1.3, 0.65, 1.0], 10, 8);
+    }
 
     for (const [tx, tz] of [[-9.5, -9.0], [9.5, -9.0], [-9.5, 9.0], [9.5, 9.0], [-13, 0], [13, 0], [0, -13]]) {
       addCylinder(stageGroup, 0.24, 0.34, 1.5, [tx, 0.75, tz], matTrunk);
@@ -330,7 +336,7 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
     active = {
       id: 'sheep_herd',
       customCamera: true,
-      skyColor: 0x356e2c,
+      skyColor: 0x87ceeb,
       onJumpKey() { stagePlayer.jump(); },
       update(dt, _t, moveDir) {
         stagePlayer.update(dt, moveDir, colliders, stageBounds);
@@ -354,8 +360,8 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
             setTimeout(() => { if (active && active.id === 'sheep_herd') exitMinigame('¡Todas las 6 ovejitas están seguras en el corral!'); }, 1400);
           }
         }
-        camera.position.set(stagePlayer.pos.x + 8.0, 9.5, stagePlayer.pos.z + 9.0);
-        camera.lookAt(stagePlayer.pos.x, 0.8, stagePlayer.pos.z - 1.0);
+        camera.position.set(stagePlayer.pos.x + 7.2, 6.2, stagePlayer.pos.z + 9.2);
+        camera.lookAt(stagePlayer.pos.x, 1.3, stagePlayer.pos.z - 2.5);
       }
     };
   }
@@ -370,13 +376,16 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
     const matGrass = makeMat(0x3f8034, 0.94);
     const matSoil = makeMat(0x5e3e28, 0.96);
     const matWood = makeWoodPlankMat(0x784b2a, 2, 2);
-    const matSky = makeMat(0x87ceeb, 1.0);
     const matLeaf = makeMat(0x468f3b, 0.88);
+    const matCloud = makeEmissiveMat(0xffffff, 0xf2f9ff, 0.35);
 
-    addBox(stageGroup, [40, 20, 0.4], [0, 10, -10.5], matSky);
-    addBox(stageGroup, [0.4, 20, 40], [-10.5, 10, 0], matSky);
-    addBox(stageGroup, [30, 0.4, 30], [0, -0.2, 0], matGrass);
+    addBox(stageGroup, [28, 0.4, 28], [0, -0.2, 0], matGrass);
     addBreezeGrass(stageGroup, 260, 7.5);
+    // Fluffy white clouds in the sunny blue sky behind the garden
+    for (const [cx, cy, cz] of [[-10, 7.5, -18], [2, 8.2, -20], [12, 7.0, -17], [-16, 6.8, -10]]) {
+      addSphere(stageGroup, 1.9, [cx, cy, cz], matCloud, [1.5, 0.65, 1.0], 10, 8);
+      addSphere(stageGroup, 1.4, [cx + 1.8, cy - 0.2, cz + 0.3], matCloud, [1.3, 0.6, 1.0], 10, 8);
+    }
 
     addBox(stageGroup, [7.0, 0.14, 6.0], [-1.2, 0.07, -0.5], matSoil);
     addBox(stageGroup, [7.4, 0.28, 0.22], [-1.2, 0.14, -3.55], matWood);
@@ -468,8 +477,8 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
         timeLeft -= dt;
         if (timeLeft <= 0) { exitMinigame(`¡Tiempo! Depositaste ${deposited} verduritas.`); return; }
         stagePlayer.update(dt, moveDir, [], { minX: -6.5, maxX: 6.5, minZ: -5.5, maxZ: 5.5 });
-        camera.position.set(5.5, 6.8, 8.2);
-        camera.lookAt(0, 0.3, -0.3);
+        camera.position.set(4.8, 4.6, 8.2);
+        camera.lookAt(-0.4, 1.0, -1.2);
         ui.updateMinigameSub(`Tiempo: ${Math.ceil(timeLeft)}s | En cestita: ${deposited} | Mano: ${carrying ? 'Verdura' : 'Vacía'}`);
       }
     };
