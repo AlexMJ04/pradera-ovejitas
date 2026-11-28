@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { createSkyDome } from './meshHelpers.js?v=15';
-import { createFarmerPlayer, getBoyPoeticDialogue } from './models.js?v=15';
+import { createSkyDome } from './meshHelpers.js?v=16';
+import { createFarmerPlayer, getBoyPoeticDialogue } from './models.js?v=16';
 import {
   buildExteriorWorld, buildHouseF1World, buildHouseF2World,
   buildBarnWorld, buildCoopWorld
-} from './worlds.js?v=15';
-import { createUI } from './ui.js?v=15';
-import { createMinigameManager } from './minigames.js?v=15';
+} from './worlds.js?v=16';
+import { createUI } from './ui.js?v=16';
+import { createMinigameManager } from './minigames.js?v=16';
 
 // --- AUDIO MANAGER (Gesture-safe) ---
 function createAudioManager() {
@@ -204,6 +204,20 @@ window.addEventListener('keyup', (e) => {
 let draggingCam = false;
 let lastPointerX = 0;
 let lastPointerY = 0;
+const activePointers = new Map();
+let prevPinchDist = 0;
+
+function getPinchDistance() {
+  const pts = Array.from(activePointers.values());
+  if (pts.length < 2) return 0;
+  return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+}
+
+// Prevent iOS Safari from hijacking 2-finger pinch on the game canvas
+renderer.domElement.addEventListener('touchmove', (e) => {
+  if (e.touches.length >= 2) e.preventDefault();
+}, { passive: false });
+
 renderer.domElement.addEventListener('pointerdown', (e) => {
   if (ui.isModalOpen()) return;
   if (minigames.isActive()) {
@@ -212,15 +226,36 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
     minigames.onPointerDown(ndcX, ndcY);
     if (minigames.isCustomCamera()) return;
   }
-  draggingCam = true;
-  lastPointerX = e.clientX;
-  lastPointerY = e.clientY;
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (activePointers.size === 1) {
+    draggingCam = true;
+    lastPointerX = e.clientX;
+    lastPointerY = e.clientY;
+    prevPinchDist = 0;
+  } else if (activePointers.size === 2) {
+    draggingCam = false;
+    prevPinchDist = getPinchDistance();
+  }
 });
+
 window.addEventListener('pointermove', (e) => {
   if (minigames.isActive() && minigames.isCustomCamera()) {
     const ndcX = (e.clientX / window.innerWidth) * 2 - 1;
     const ndcY = -(e.clientY / window.innerHeight) * 2 + 1;
     minigames.onPointerMove(ndcX, ndcY);
+    return;
+  }
+  if (activePointers.has(e.pointerId)) {
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  }
+  if (activePointers.size >= 2) {
+    const currDist = getPinchDistance();
+    if (prevPinchDist > 0 && currDist > 0) {
+      const diff = prevPinchDist - currDist;
+      const maxD = (currentWorld && currentWorld.cameraMode === 'interior') ? 18.0 : 24.0;
+      camDist = THREE.MathUtils.clamp(camDist + diff * 0.035, 5.5, maxD);
+    }
+    prevPinchDist = currDist;
     return;
   }
   if (!draggingCam) return;
@@ -232,13 +267,26 @@ window.addEventListener('pointermove', (e) => {
   yawDeg -= dx * 0.15;
   pitchDeg = THREE.MathUtils.clamp(pitchDeg + dy * 0.15, 14.0, 76.0);
 });
-window.addEventListener('pointerup', () => {
+
+const onPointerEnd = (e) => {
   if (minigames.isActive()) minigames.onPointerUp();
-  draggingCam = false;
-});
+  activePointers.delete(e.pointerId);
+  if (activePointers.size < 2) prevPinchDist = 0;
+  if (activePointers.size === 1) {
+    const remaining = Array.from(activePointers.values())[0];
+    draggingCam = true;
+    lastPointerX = remaining.x;
+    lastPointerY = remaining.y;
+  } else if (activePointers.size === 0) {
+    draggingCam = false;
+  }
+};
+window.addEventListener('pointerup', onPointerEnd);
+window.addEventListener('pointercancel', onPointerEnd);
+
 window.addEventListener('wheel', (e) => {
-  if (currentWorld && currentWorld.cameraMode === 'interior') return;
-  camDist = THREE.MathUtils.clamp(camDist + (e.deltaY > 0 ? 1.2 : -1.2), 7.0, 24.0);
+  const maxD = (currentWorld && currentWorld.cameraMode === 'interior') ? 18.0 : 24.0;
+  camDist = THREE.MathUtils.clamp(camDist + (e.deltaY > 0 ? 1.2 : -1.2), 5.5, maxD);
 }, { passive: true });
 
 // --- UI & MINIGAMES ---
