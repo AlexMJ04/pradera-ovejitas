@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { createSkyDome } from './meshHelpers.js?v=12';
-import { createFarmerPlayer, getBoyPoeticDialogue } from './models.js?v=12';
+import { createSkyDome } from './meshHelpers.js?v=13';
+import { createFarmerPlayer, getBoyPoeticDialogue } from './models.js?v=13';
 import {
   buildExteriorWorld, buildHouseF1World, buildHouseF2World,
   buildBarnWorld, buildCoopWorld
-} from './worlds.js?v=12';
-import { createUI } from './ui.js?v=12';
-import { createMinigameManager } from './minigames.js?v=12';
+} from './worlds.js?v=13';
+import { createUI } from './ui.js?v=13';
+import { createMinigameManager } from './minigames.js?v=13';
 
 // --- AUDIO MANAGER (Gesture-safe) ---
 function createAudioManager() {
@@ -407,14 +407,14 @@ function applyDayNight(forceSync = false) {
   if (minigames.isActive() && minigames.getSkyColor() !== null) {
     const mgId = minigames.getActiveId();
     if (mgId === 'sleep_sheep') {
-      // Only Hora de Dormir is nighttime!
+      // Cozy starry night with clear silver-blue moonlight so grass, fence & sheep shine clearly!
       skyDome.dome.visible = false;
       scene.fog.density = 0;
-      sunLight.color.setHex(0x88a8ff);
-      sunLight.intensity = 0.55;
-      sunLight.position.set(-10, 16, 10);
-      hemiLight.color.setHex(0x364d7a);
-      hemiLight.intensity = 0.42;
+      sunLight.color.setHex(0xb8d0ff);
+      sunLight.intensity = 1.05;
+      sunLight.position.set(8, 14, 10);
+      hemiLight.color.setHex(0x6e8cc2);
+      hemiLight.intensity = 0.72;
       scene.background = new THREE.Color(minigames.getSkyColor());
     } else {
       // ALL other minigames are ALWAYS bright daytime regardless of main-world clock!

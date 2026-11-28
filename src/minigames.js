@@ -128,9 +128,12 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
     const matTrunk = makeMat(0x4d301c, 0.9);
     const matLantern = makeEmissiveMat(0xffd56b, 0xffd56b, 1.2);
 
-    const fenceLight = new THREE.PointLight(0xffd488, 2.2, 12);
-    fenceLight.position.set(-3.3, 2.2, 0.4);
+    const fenceLight = new THREE.PointLight(0xffd488, 6.5, 16, 1.0);
+    fenceLight.position.set(-2.8, 2.4, 1.0);
     stageGroup.add(fenceLight);
+    const fillLight = new THREE.PointLight(0x9ec0ff, 3.5, 14, 1.0);
+    fillLight.position.set(2.4, 2.2, 2.2);
+    stageGroup.add(fillLight);
     addCylinder(stageGroup, 0.07, 0.1, 2.0, [-3.4, 1.0, 0], matCap);
     addBox(stageGroup, [0.24, 0.28, 0.24], [-3.4, 2.15, 0], matLantern);
 
