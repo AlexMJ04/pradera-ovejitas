@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { createSkyDome } from './meshHelpers.js?v=14';
-import { createFarmerPlayer, getBoyPoeticDialogue } from './models.js?v=14';
+import { createSkyDome } from './meshHelpers.js?v=15';
+import { createFarmerPlayer, getBoyPoeticDialogue } from './models.js?v=15';
 import {
   buildExteriorWorld, buildHouseF1World, buildHouseF2World,
   buildBarnWorld, buildCoopWorld
-} from './worlds.js?v=14';
-import { createUI } from './ui.js?v=14';
-import { createMinigameManager } from './minigames.js?v=14';
+} from './worlds.js?v=15';
+import { createUI } from './ui.js?v=15';
+import { createMinigameManager } from './minigames.js?v=15';
 
 // --- AUDIO MANAGER (Gesture-safe) ---
 function createAudioManager() {
@@ -24,6 +24,7 @@ function createAudioManager() {
     if (pendingTrack) playBGM(pendingTrack);
   }
   window.addEventListener('pointerdown', unlock, { passive: true });
+  window.addEventListener('touchstart', unlock, { passive: true });
   window.addEventListener('keydown', unlock, { passive: true });
 
   function playBGM(filename) {
@@ -93,11 +94,16 @@ sunLight.shadow.camera.bottom = -22;
 sunLight.shadow.bias = -0.0005;
 scene.add(sunLight);
 
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
+function handleResize() {
+  const w = window.visualViewport ? window.visualViewport.width : window.innerWidth;
+  const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-});
+  renderer.setSize(w, h);
+}
+window.addEventListener('resize', handleResize);
+window.addEventListener('orientationchange', () => setTimeout(handleResize, 120));
+if (window.visualViewport) window.visualViewport.addEventListener('resize', handleResize);
 
 // --- PLAYER & WORLDS ---
 const player = createFarmerPlayer();

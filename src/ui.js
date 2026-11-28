@@ -11,7 +11,10 @@ export function createUI({ onJump, onAction, onToggleCycle }) {
       color: #fff; user-select: none; -webkit-user-select: none;
     }
     .top-bar {
-      position: absolute; top: 12px; left: 14px; right: 14px;
+      position: absolute;
+      top: calc(12px + env(safe-area-inset-top));
+      left: calc(14px + env(safe-area-inset-left));
+      right: calc(14px + env(safe-area-inset-right));
       display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
     }
     .pill {
@@ -446,14 +449,33 @@ export function createUI({ onJump, onAction, onToggleCycle }) {
   fsBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     const docEl = document.documentElement;
+    const isStandalone = window.matchMedia('(display-mode: fullscreen)').matches || window.navigator.standalone === true;
+    if (isStandalone) return;
     if (!document.fullscreenElement && !document.webkitFullscreenElement) {
-      if (docEl.requestFullscreen) docEl.requestFullscreen().catch(() => {});
-      else if (docEl.webkitRequestFullscreen) docEl.webkitRequestFullscreen();
+      if (docEl.requestFullscreen) {
+        docEl.requestFullscreen().catch(() => showIOSFullscreenTip());
+      } else if (docEl.webkitRequestFullscreen) {
+        docEl.webkitRequestFullscreen();
+      } else {
+        // iPhone Safari/iOS does not support Web Fullscreen API -> show 2-tap Add to Home Screen guide!
+        showIOSFullscreenTip();
+      }
     } else {
       if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
       else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
     }
   });
+  function showIOSFullscreenTip() {
+    modalTitle.textContent = 'Pantalla Completa en iPhone';
+    modalBody.textContent = 'En iPhone, iOS bloquea la pantalla completa directa en el navegador.\n\nPara jugar en pantalla completa real:\n1. Toca el botón Compartir (⬆️) abajo en Safari.\n2. Selecciona «Agregar a inicio».\n3. Abre el ícono «Ovejitas» desde tu pantalla de inicio.';
+    modalActions.innerHTML = '';
+    const ok = document.createElement('button');
+    ok.className = 'btn-primary';
+    ok.textContent = 'Entendido';
+    ok.onclick = (ev) => { ev.stopPropagation(); modalBackdrop.classList.remove('open'); };
+    modalActions.appendChild(ok);
+    modalBackdrop.classList.add('open');
+  }
   const syncFsLabel = () => {
     const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
     fsBtn.textContent = isFs ? '✕ Salir' : '⛶ Pantalla';
