@@ -11,7 +11,7 @@ import {
 const INSTRUCTIONS = {
   sleep_sheep: {
     title: 'Hora de Dormir',
-    body: 'Relájate viendo a las ovejitas saltar la cerca bajo las estrellas.\n\nControles: Toca o presiona Espacio/Saltar para contarlas, o pulsa Salir cuando quieras volver.',
+    body: 'Relájate viendo a las ovejitas saltar la cerca bajo las estrellas.\nEl contador sube automáticamente con cada ovejita que salta.\n\nPulsa Salir cuando quieras volver.',
   },
   sheep_herd: {
     title: 'Pastoreo de Ovejitas',
@@ -200,27 +200,13 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
     }
 
     ui.showMinigameHUD('Hora de Dormir - Contando Ovejitas', 'Ovejitas contadas: 0', () => {
-      exitMinigame(`Contaste ${counted} ovejitas. ¡Dulces sueños!`);
+      exitMinigame(`Se contaron ${counted} ovejitas. ¡Dulces sueños!`);
     });
-
-    function countNext() {
-      for (const j of jumpers) {
-        if (!j.counted) {
-          j.counted = true;
-          counted++;
-          audio.playSFX('sheep');
-          ui.updateMinigameSub(`Ovejitas contadas: ${counted}`);
-          break;
-        }
-      }
-    }
 
     active = {
       id: 'sleep_sheep',
       customCamera: true,
       skyColor: 0x080e22,
-      onPointerDown() { countNext(); },
-      onJumpKey() { countNext(); },
       update(dt, time) {
         camera.position.set(5.2, 1.9, 4.6);
         camera.lookAt(0, 0.95, 0);
@@ -261,6 +247,7 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
           if (!j.counted && t >= 0.5) {
             j.counted = true;
             counted++;
+            audio.playSFX('sheep');
             ui.updateMinigameSub(`Ovejitas contadas: ${counted}`);
           }
         }
@@ -269,26 +256,38 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
   }
 
   // =========================================================================
-  // 2. PASTOREO DE OVEJITAS (Dedicated StageHerd, exact 1:1 Godot!)
+  // 2. PASTOREO DE OVEJITAS (Dedicated StageHerd, always sunny day + rich details!)
   // =========================================================================
   function startSheepHerd() {
     audio.playBGM('bgm_principal.mp3');
     ui.setControlsVisible(true);
 
     const matGrass = makeMat(0x3f8034, 0.94);
+    const matOuterGrass = makeMat(0x356e2c, 0.95);
     const matWood = makeWoodPlankMat(0x855734, 2, 2);
     const matTrunk = makeMat(0x693f24, 0.9);
     const matLeaf = makeMat(0x468f3b, 0.88);
     const matStone = makeMat(0x7c8287, 0.88);
 
+    addBox(stageGroup, [120, 0.5, 120], [0, -0.3, 0], matOuterGrass);
     addBox(stageGroup, [34, 0.4, 34], [0, -0.2, 0], matGrass);
     addBreezeGrass(stageGroup, 300, 10.2);
 
-    for (const [tx, tz] of [[-9.5, -9.0], [9.5, -9.0], [-9.5, 9.0], [9.5, 9.0]]) {
+    for (const [tx, tz] of [[-9.5, -9.0], [9.5, -9.0], [-9.5, 9.0], [9.5, 9.0], [-13, 0], [13, 0], [0, -13]]) {
       addCylinder(stageGroup, 0.24, 0.34, 1.5, [tx, 0.75, tz], matTrunk);
       addSphere(stageGroup, 1.15, [tx, 2.0, tz], matLeaf);
+      addSphere(stageGroup, 0.85, [tx + 0.55, 1.75, tz + 0.3], matLeaf);
       addSphere(stageGroup, 0.42, [tx + 1.1, 0.3, tz + 0.8], matStone);
     }
+    // Wildflowers & hay bales inside corral
+    const fCols = [makeMat(0xe6c64c, 0.78), makeMat(0xe0779e, 0.78), makeMat(0xedeae4, 0.78)];
+    for (let i = 0; i < 20; i++) {
+      const fx = ((i * 53) % 18) - 9;
+      const fz = ((i * 37) % 18) - 9;
+      addSphere(stageGroup, 0.08, [fx, 0.1, fz], fCols[i % 3], [1, 0.5, 1], 6, 6);
+    }
+    addHayBale(stageGroup, [-2.5, 0.42, -7.2], [90, 15, 0], 0.42, 0.85);
+    addHayBale(stageGroup, [2.5, 0.42, -7.2], [90, -15, 0], 0.42, 0.85);
 
     const colliders = [];
     const segs = [
@@ -608,17 +607,27 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
     ui.setControlsVisible(true);
 
     const matFloor = makeWoodPlankMat(0x7d5432, 5, 5);
+    const matWall = makeWoodPlankMat(0xb88958, 4.5, 2.0);
     const matStraw = makeHayMat(0xcca341, 2);
+    const matStrawHi = makeHayMat(0xdfbb5e, 2);
     const matWood = makeWoodPlankMat(0x694127, 2, 2);
-    const l = new THREE.PointLight(0xffdc9e, 1.6, 16);
+    const l = new THREE.PointLight(0xffdc9e, 1.8, 18);
     l.position.set(0, 3.0, 0);
     stageGroup.add(l);
 
+    // Full coop walls, straw floor & cozy nests matching the real coop!
     addBox(stageGroup, [12, 0.4, 10], [0, -0.2, 0], matFloor);
     addBox(stageGroup, [10, 0.03, 8], [0, 0.015, 0], matStraw);
+    addBox(stageGroup, [12.4, 3.2, 0.35], [0, 1.6, -5.0], matWall);
+    addBox(stageGroup, [0.35, 3.2, 10.2], [-6.0, 1.6, 0], matWall);
+    addBox(stageGroup, [0.35, 3.2, 10.2], [6.0, 1.6, 0], matWall);
+    for (const nx of [-3.6, -1.2, 1.2, 3.6]) {
+      addBox(stageGroup, [1.2, 0.32, 1.0], [nx, 0.16, -4.1], matWood);
+      addTorus(stageGroup, 0.28, 0.44, [nx, 0.36, -4.1], matStrawHi, [0, 0, 0]);
+    }
     const basketPos = new THREE.Vector3(0, 0, 3.4);
     addCylinder(stageGroup, 0.72, 0.52, 0.58, [0, 0.29, 3.4], matWood);
-    addTorus(stageGroup, 0.64, 0.73, [0, 0.58, 3.4], matWood, [90, 0, 0]);
+    addTorus(stageGroup, 0.64, 0.73, [0, 0.58, 3.4], matWood, [0, 0, 0]);
 
     const eggMat = makeMat(0xfff5d6, 0.5);
     const activeEggs = [];
@@ -1466,6 +1475,7 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
   return {
     requestStart,
     isActive() { return !!active; },
+    getActiveId() { return active ? active.id : ''; },
     isCustomCamera() { return active && active.customCamera; },
     getSkyColor() { return active ? active.skyColor : null; },
     onPointerDown(ndcX, ndcY) { if (active && active.onPointerDown) active.onPointerDown(ndcX, ndcY); },

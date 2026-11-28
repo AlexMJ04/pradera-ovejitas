@@ -910,7 +910,18 @@ export function buildCoopWorld() {
     interactables.push(ch);
   }
 
-  addTrigger(triggers, 0, -2.5, 2.4, 'Recoger Huevitos', { type: 'minigame', id: 'coop_eggs' });
+  // Visible Woven Basket ("cestita") in the coop to trigger Recoger Huevitos!
+  const eggBasket = new THREE.Group();
+  eggBasket.position.set(0.2, 0, -2.4);
+  root.add(eggBasket);
+  addCylinder(eggBasket, 0.46, 0.34, 0.42, [0, 0.21, 0], matWood);
+  addTorus(eggBasket, 0.40, 0.47, [0, 0.42, 0], matWood, [0, 0, 0]);
+  addTorus(eggBasket, 0.40, 0.44, [0, 0.62, 0], matWood, [0, 0, 90]);
+  addSphere(eggBasket, 0.085, [-0.12, 0.34, 0.06], matEgg, [0.85, 1.15, 0.85]);
+  addSphere(eggBasket, 0.085, [0.12, 0.34, -0.05], matEgg, [0.85, 1.15, 0.85]);
+  addCollider(colliders, 0.2, -2.4, 0.95, 0.95);
+  addTrigger(triggers, 0.2, -2.4, 1.85, 'Recoger Huevitos (Cestita)', { type: 'minigame', id: 'coop_eggs' });
+
   addExitDoor(root, [0, 0, 4.3], matWood, matDoor, matGold);
   addTrigger(triggers, 0, 4.3, 1.3, 'Salir a la Pradera', { type: 'zone', target: 'exterior', spawn: [12.45, 0, -3.5] });
 

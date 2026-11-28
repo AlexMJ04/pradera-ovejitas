@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { createSkyDome } from './meshHelpers.js?v=10';
-import { createFarmerPlayer, getBoyPoeticDialogue } from './models.js?v=10';
+import { createSkyDome } from './meshHelpers.js?v=11';
+import { createFarmerPlayer, getBoyPoeticDialogue } from './models.js?v=11';
 import {
   buildExteriorWorld, buildHouseF1World, buildHouseF2World,
   buildBarnWorld, buildCoopWorld
-} from './worlds.js?v=10';
-import { createUI } from './ui.js?v=10';
-import { createMinigameManager } from './minigames.js?v=10';
+} from './worlds.js?v=11';
+import { createUI } from './ui.js?v=11';
+import { createMinigameManager } from './minigames.js?v=11';
 
 // --- AUDIO MANAGER (Gesture-safe) ---
 function createAudioManager() {
@@ -405,9 +405,35 @@ function applyDayNight(forceSync = false) {
   }
 
   if (minigames.isActive() && minigames.getSkyColor() !== null) {
-    skyDome.dome.visible = false;
-    scene.fog.density = 0;
-    scene.background = new THREE.Color(minigames.getSkyColor());
+    const mgId = minigames.getActiveId();
+    if (mgId === 'sleep_sheep') {
+      // Only Hora de Dormir is nighttime!
+      skyDome.dome.visible = false;
+      scene.fog.density = 0;
+      sunLight.color.setHex(0x88a8ff);
+      sunLight.intensity = 0.55;
+      sunLight.position.set(-10, 16, 10);
+      hemiLight.color.setHex(0x364d7a);
+      hemiLight.intensity = 0.42;
+      scene.background = new THREE.Color(minigames.getSkyColor());
+    } else {
+      // ALL other minigames are ALWAYS bright daytime regardless of main-world clock!
+      const isOutdoorMG = (mgId === 'sheep_herd' || mgId === 'garden_harvest');
+      skyDome.dome.visible = isOutdoorMG;
+      scene.fog.density = isOutdoorMG ? 0.006 : 0;
+      sunLight.color.setHex(0xfff1d6);
+      sunLight.intensity = 1.28;
+      sunLight.position.set(14, 22, 12);
+      hemiLight.color.setHex(0xfff4dc);
+      hemiLight.intensity = 0.78;
+      scene.background = new THREE.Color(minigames.getSkyColor());
+      if (isOutdoorMG) {
+        scene.fog.color.setHex(0x356e2c);
+        skyDome.mat.uniforms.uTopColor.value.setHex(0x4a9ee0);
+        skyDome.mat.uniforms.uHorizonColor.value.setHex(0xcbeeff);
+        skyDome.mat.uniforms.uBottomColor.value.setHex(0x356e2c);
+      }
+    }
     return;
   }
 
