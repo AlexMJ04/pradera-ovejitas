@@ -810,13 +810,20 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
     ui.guitarLanesBox.innerHTML = '<div class="guitar-hit-line"></div>';
     ui.guitarTouchRow.innerHTML = '';
 
-    // Visual lane dividers & target circles
+    // Visual lane dividers & target circles anchored to bottom hit-line (works in BOTH portrait & landscape!)
+    const getHitY = () => {
+      const boxH = ui.guitarLanesBox.clientHeight || 290;
+      const lineBottom = window.innerHeight <= 540 ? 24 : 48;
+      return Math.max(48, boxH - lineBottom);
+    };
+
     lanes.forEach((l) => {
       const guide = document.createElement('div');
       guide.style.cssText = `position:absolute; left:${l.xPct}%; top:0; bottom:0; width:2px; background:rgba(255,255,255,0.12); transform:translateX(-50%);`;
       ui.guitarLanesBox.appendChild(guide);
       const target = document.createElement('div');
-      target.style.cssText = `position:absolute; left:${l.xPct}%; top:242px; width:46px; height:24px; border-radius:12px; border:2px solid ${l.color}; transform:translate(-50%,-50%); opacity:0.85;`;
+      const lineBottom = window.innerHeight <= 540 ? 24 : 48;
+      target.style.cssText = `position:absolute; left:${l.xPct}%; bottom:${lineBottom - 10}px; width:44px; height:22px; border-radius:11px; border:2px solid ${l.color}; transform:translateX(-50%); opacity:0.85;`;
       ui.guitarLanesBox.appendChild(target);
     });
 
@@ -826,11 +833,13 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
 
     function hitLane(laneIdx) {
       strumTimer = 0.25;
+      const hitY = getHitY();
+      const tol = Math.max(52, hitY * 0.38);
       let best = null;
-      let bestDist = 95;
+      let bestDist = tol;
       for (const n of notes) {
         if (n.lane === laneIdx && !n.hit) {
-          const dist = Math.abs(n.y - 242);
+          const dist = Math.abs(n.y - hitY);
           if (dist < bestDist) { bestDist = dist; best = n; }
         }
       }
@@ -887,7 +896,15 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
           performer.rightArmPivot.rotation.x = -1.05;
         }
 
-        const waitingNote = notes.some((n) => !n.hit && n.y >= 242);
+        const hitY = getHitY();
+        // Clamp any existing note that might exceed hitY after a screen rotation!
+        for (const n of notes) {
+          if (!n.hit && n.y > hitY) {
+            n.y = hitY;
+            n.el.style.top = `${n.y}px`;
+          }
+        }
+        const waitingNote = notes.some((n) => !n.hit && n.y >= hitY - 1);
         if (songEl) {
           if (waitingNote && !songEl.paused) songEl.pause();
           else if (!waitingNote && songEl.paused && !songEl.ended) songEl.play().catch(() => {});
@@ -906,9 +923,10 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
             ui.guitarLanesBox.appendChild(el);
             notes.push({ lane, y: 0, el, hit: false });
           }
+          const fallSpeed = Math.max(78, hitY * 0.56);
           for (const n of notes) {
             if (n.hit) continue;
-            n.y = Math.min(242, n.y + dt * 135);
+            n.y = Math.min(hitY, n.y + dt * fallSpeed);
             n.el.style.top = `${n.y}px`;
           }
         }

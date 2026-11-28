@@ -23,11 +23,13 @@ export function createUI({ onJump, onAction, onToggleCycle }) {
       font-size: 14px; font-weight: 600;
       box-shadow: 0 4px 14px rgba(0,0,0,0.3);
     }
-    .right-pills { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
-    .cycle-btn {
-      cursor: pointer; transition: transform 0.1s;
+    .right-pills { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+    .top-btn-row { display: flex; gap: 6px; align-items: center; }
+    .cycle-btn, .fs-btn {
+      cursor: pointer; transition: transform 0.1s; color: #fff;
     }
-    .cycle-btn:active { transform: scale(0.95); }
+    .cycle-btn:active, .fs-btn:active { transform: scale(0.95); }
+    .top-bar.hidden-by-mg { opacity: 0; pointer-events: none; }
 
     /* Top-wide dialogue box so it NEVER blocks the animal being viewed */
     .dialogue-box {
@@ -100,13 +102,54 @@ export function createUI({ onJump, onAction, onToggleCycle }) {
     }
     .btn-accionar:active, .btn-saltar:active { transform: scale(0.94); }
 
-    @media (max-width: 720px) {
-      .joystick-zone { width: 170px; height: 170px; left: 12px; bottom: 14px; }
-      .joystick-knob { width: 64px; height: 64px; }
-      .action-cluster { right: 12px; bottom: 14px; gap: 10px; }
-      .btn-accionar { width: 122px; height: 96px; font-size: 16px; }
-      .btn-saltar { width: 116px; height: 116px; font-size: 17px; }
+    @media (max-width: 960px), (max-height: 540px) {
       .controls-hint { display: none; }
+    }
+    @media (max-width: 720px) {
+      .joystick-zone { width: 150px; height: 150px; left: 12px; bottom: 14px; }
+      .joystick-knob { width: 56px; height: 56px; }
+      .action-cluster { right: 12px; bottom: 14px; gap: 10px; }
+      .btn-accionar { width: 110px; height: 84px; font-size: 15px; border-radius: 20px; }
+      .btn-saltar { width: 104px; height: 104px; font-size: 16px; }
+      .dialogue-box { padding: 12px 14px; }
+      .dialogue-name { font-size: 17px; }
+      .dialogue-text { font-size: 15px; }
+    }
+    /* Mobile Landscape (short viewport height <= 540px): compact, clean & zero overlap! */
+    @media (max-height: 540px) {
+      .top-bar { top: 6px; left: 8px; right: 8px; }
+      .pill { padding: 5px 10px; font-size: 12px; border-radius: 10px; }
+      .joystick-zone { width: 112px; height: 112px; left: 12px; bottom: 10px; border-width: 2px; }
+      .joystick-knob { width: 42px; height: 42px; border-width: 2px; }
+      .action-cluster { right: 12px; bottom: 10px; gap: 8px; flex-direction: row; align-items: flex-end; }
+      .btn-accionar { width: 88px; height: 64px; font-size: 13px; border-radius: 16px; border-width: 2px; }
+      .btn-saltar { width: 74px; height: 74px; font-size: 13px; border-width: 2px; }
+      .prompt-banner { bottom: 10px; padding: 6px 12px; font-size: 12px; }
+      .dialogue-box { top: 6px; padding: 8px 14px; border-radius: 12px; width: min(560px, 90vw); }
+      .dialogue-name { font-size: 15px; margin-bottom: 2px; }
+      .dialogue-text { font-size: 14px; line-height: 1.25; }
+      .dialogue-close { padding: 7px 12px; font-size: 13px; }
+      .mg-hud { top: 6px; padding: 6px 12px; width: min(520px, 88vw); border-radius: 12px; }
+      .mg-title { font-size: 14px; }
+      .mg-sub { font-size: 12px; }
+      .mg-exit { padding: 6px 12px; font-size: 13px; }
+      .modal-card { padding: 14px 16px; max-height: 88vh; overflow-y: auto; border-radius: 14px; }
+      .modal-card h2 { font-size: 17px; margin-bottom: 6px; }
+      .modal-card p { font-size: 13px; margin-bottom: 10px; line-height: 1.35; }
+      .btn-primary, .btn-secondary { padding: 8px 14px; font-size: 13px; }
+      .pancake-ui { bottom: 6px; padding: 6px 12px; gap: 5px; width: min(360px, 84vw); border-radius: 12px; }
+      .pancake-msg { font-size: 13px; min-height: 18px; }
+      .pancake-bar-wrap { height: 16px; }
+      .pancake-btn { padding: 6px 16px; font-size: 13px; border-radius: 9px; }
+      .guitar-overlay { padding-bottom: 6px; }
+      .guitar-lanes-box { height: min(170px, 46vh); width: min(400px, 84vw); border-radius: 12px; }
+      .guitar-hit-line { bottom: 24px; height: 4px; }
+      .guitar-note { width: 34px; height: 16px; }
+      .guitar-touch-row { gap: 8px; margin-top: 6px; }
+      .guitar-key-btn { width: 76px !important; height: 42px !important; font-size: 12px; border-radius: 10px; }
+      .tv-bezel { padding: 8px 10px 10px; border-width: 4px; border-radius: 16px; gap: 4px; }
+      .tv-screen { width: min(440px, 56vw); height: min(260px, 66vh); }
+      .tv-label { font-size: 10px; }
     }
 
     /* Minigame Top Banner & Instructions Modal */
@@ -246,10 +289,13 @@ export function createUI({ onJump, onAction, onToggleCycle }) {
   const layer = document.createElement('div');
   layer.className = 'hud-layer';
   layer.innerHTML = `
-    <div class="top-bar">
+    <div class="top-bar" id="top-bar">
       <div class="pill controls-hint">Pradera de Ovejitas | WASD/Joystick: Mover | Enter/Accionar: Animalitos | Espacio: Saltar</div>
       <div class="right-pills">
-        <div class="pill" id="zone-pill">Pradera</div>
+        <div class="top-btn-row">
+          <div class="pill" id="zone-pill">Pradera</div>
+          <button class="pill fs-btn" id="fs-btn" title="Pantalla Completa">⛶ Pantalla</button>
+        </div>
         <button class="pill cycle-btn" id="cycle-btn">Ciclo: Día</button>
       </div>
     </div>
@@ -317,7 +363,9 @@ export function createUI({ onJump, onAction, onToggleCycle }) {
   `;
   document.body.appendChild(layer);
 
+  const topBar = layer.querySelector('#top-bar');
   const zonePill = layer.querySelector('#zone-pill');
+  const fsBtn = layer.querySelector('#fs-btn');
   const cycleBtn = layer.querySelector('#cycle-btn');
   const dialogueBox = layer.querySelector('#dialogue-box');
   const dialogueName = layer.querySelector('#dialogue-name');
@@ -395,6 +443,23 @@ export function createUI({ onJump, onAction, onToggleCycle }) {
   btnAccionar.addEventListener('pointerdown', (e) => { e.stopPropagation(); onAction(); });
   promptBanner.addEventListener('click', (e) => { e.stopPropagation(); onAction(); });
   cycleBtn.addEventListener('click', (e) => { e.stopPropagation(); onToggleCycle(); });
+  fsBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const docEl = document.documentElement;
+    if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+      if (docEl.requestFullscreen) docEl.requestFullscreen().catch(() => {});
+      else if (docEl.webkitRequestFullscreen) docEl.webkitRequestFullscreen();
+    } else {
+      if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+      else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+    }
+  });
+  const syncFsLabel = () => {
+    const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+    fsBtn.textContent = isFs ? '✕ Salir' : '⛶ Pantalla';
+  };
+  document.addEventListener('fullscreenchange', syncFsLabel);
+  document.addEventListener('webkitfullscreenchange', syncFsLabel);
 
   let dialogueOpen = false;
   let onDialogueClosed = null;
@@ -472,6 +537,7 @@ export function createUI({ onJump, onAction, onToggleCycle }) {
       mgTitle.textContent = title;
       mgSub.textContent = sub;
       mgHud.classList.add('open');
+      topBar.classList.add('hidden-by-mg');
       mgExit.onclick = (e) => { e.stopPropagation(); onExit(); };
     },
     updateMinigameSub(sub) {
@@ -479,6 +545,7 @@ export function createUI({ onJump, onAction, onToggleCycle }) {
     },
     hideMinigameHUD() {
       mgHud.classList.remove('open');
+      topBar.classList.remove('hidden-by-mg');
     },
     setGuitarOverlayVisible(v) {
       guitarOverlay.classList.toggle('open', v);
