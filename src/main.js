@@ -1,0 +1,615 @@
+import * as THREE from 'three';
+import { createSkyDome } from './meshHelpers.js?v=10';
+import { createFarmerPlayer, getBoyPoeticDialogue } from './models.js?v=10';
+import {
+  buildExteriorWorld, buildHouseF1World, buildHouseF2World,
+  buildBarnWorld, buildCoopWorld
+} from './worlds.js?v=10';
+import { createUI } from './ui.js?v=10';
+import { createMinigameManager } from './minigames.js?v=10';
+
+// --- AUDIO MANAGER (Gesture-safe) ---
+function createAudioManager() {
+  let unlocked = false;
+  let currentTrack = '';
+  let pendingTrack = '';
+  const bgm = new Audio();
+  bgm.loop = true;
+  bgm.volume = 0.48;
+  let oneShot = null;
+
+  function unlock() {
+    if (unlocked) return;
+    unlocked = true;
+    if (pendingTrack) playBGM(pendingTrack);
+  }
+  window.addEventListener('pointerdown', unlock, { passive: true });
+  window.addEventListener('keydown', unlock, { passive: true });
+
+  function playBGM(filename) {
+    if (!filename) return;
+    pendingTrack = filename;
+    if (!unlocked) return;
+    if (oneShot && !oneShot.paused) oneShot.pause();
+    if (currentTrack === filename && !bgm.paused) return;
+    currentTrack = filename;
+    bgm.src = `./audio/${filename}`;
+    bgm.play().catch(() => { });
+  }
+
+  function playSongOnce(filename, onEnded) {
+    if (bgm && !bgm.paused) bgm.pause();
+    currentTrack = '';
+    if (oneShot) oneShot.pause();
+    oneShot = new Audio(`./audio/${filename}`);
+    oneShot.volume = 0.6;
+    oneShot.onended = () => { if (onEnded) onEnded(); };
+    if (unlocked) oneShot.play().catch(() => { });
+    return oneShot;
+  }
+
+  function playSFX(name) {
+    if (!unlocked || !name) return;
+    const s = new Audio(`./audio/sfx_${name}.wav`);
+    s.volume = 0.65;
+    s.play().catch(() => { });
+  }
+
+  return { playBGM, playSongOnce, playSFX };
+}
+
+// --- SCENE, RENDERER & LIGHTING (Adaptive quality for low-end mobile/laptops!) ---
+const isLowEnd = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
+const canvas = document.getElementById('game-canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isLowEnd, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isLowEnd ? 1.0 : 1.5));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = isLowEnd ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x356e2c, 0.008);
+const skyDome = createSkyDome();
+scene.add(skyDome.dome);
+// Exact Godot IsometricCamera: FOV 38.0, yaw 45 deg, pitch 38 deg, distance 15.5
+const camera = new THREE.PerspectiveCamera(38.0, window.innerWidth / window.innerHeight, 0.1, 140);
+
+const hemiLight = new THREE.HemisphereLight(0xffebd0, 0x356e2c, 0.72);
+scene.add(hemiLight);
+const sunLight = new THREE.DirectionalLight(0xffe6c2, 1.25);
+sunLight.position.set(14, 22, 12);
+sunLight.castShadow = true;
+const shadowRes = isLowEnd ? 512 : 1024;
+sunLight.shadow.mapSize.set(shadowRes, shadowRes);
+sunLight.shadow.camera.near = 1;
+sunLight.shadow.camera.far = 75;
+sunLight.shadow.camera.left = -22;
+sunLight.shadow.camera.right = 22;
+sunLight.shadow.camera.top = 22;
+sunLight.shadow.camera.bottom = -22;
+sunLight.shadow.bias = -0.0005;
+scene.add(sunLight);
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// --- PLAYER & WORLDS ---
+const player = createFarmerPlayer();
+scene.add(player.root);
+
+const worlds = {
+  exterior: buildExteriorWorld(),
+  house_f1: buildHouseF1World(),
+  house_f2: buildHouseF2World(),
+  barn: buildBarnWorld(),
+  coop: buildCoopWorld(),
+};
+
+const ZONE_LABELS = {
+  exterior: 'Pradera',
+  house_f1: 'Casita - Piso 1',
+  house_f2: 'Casita - Habitacion',
+  barn: 'Establo Interior',
+  coop: 'Gallinero',
+};
+
+let currentWorld = null;
+let dayCycleT = 0.22; // 0..1 (0.22 = sunny day, 0.78 = night)
+let isNight = false;
+let timeState = 'day'; // 'day' | 'sunset' | 'night'
+let bedroomNightState = 'idle'; // 'idle' | 'walking_to_player' | 'waiting_dialogue' | 'walking_to_bed' | 'in_bed'
+const bedApproachPos = new THREE.Vector3(-3.1, 0, -3.25);
+
+const audio = createAudioManager();
+
+function syncWorldBGM() {
+  if (minigames.isActive()) return;
+  const wName = currentWorld ? currentWorld.name : 'exterior';
+  if (wName === 'house_f1' || wName === 'house_f2') {
+    audio.playBGM(isNight ? 'bgm_casa_noche.mp3' : 'bgm_casa.mp3');
+  } else {
+    audio.playBGM(isNight ? 'bgm_principal_noche.mp3' : 'bgm_principal.mp3');
+  }
+}
+
+// --- ORBIT CAMERA STATE (1:1 Godot: yaw 45 deg, pitch 38 deg, distance 15.5, sensitivity 0.15) ---
+let yawDeg = 45.0;
+let pitchDeg = 38.0;
+let camDist = 15.5;
+let focusAnimal = null;
+const camRaycaster = new THREE.Raycaster();
+const camTarget = new THREE.Vector3();
+const camDesired = new THREE.Vector3();
+
+function enterZone(name, spawn = [-3.0, 0, 1.4]) {
+  if (currentWorld) scene.remove(currentWorld.root);
+  currentWorld = worlds[name];
+  currentWorld.root.visible = true;
+  scene.add(currentWorld.root);
+  player.root.visible = true;
+  player.pos.set(spawn[0], spawn[1] || 0, spawn[2]);
+  currentWorld.setNightState(isNight);
+  ui.setZoneName(ZONE_LABELS[name] || name);
+  if (currentWorld.cameraMode === 'interior') {
+    camDist = THREE.MathUtils.clamp(camDist, 12.5, 18.0);
+  }
+  // Reset bedroom night event whenever entering/leaving house_f2
+  if (name === 'house_f2' && currentWorld.boy) {
+    if (!isNight) {
+      bedroomNightState = 'idle';
+      currentWorld.boy.setLyingInBed(false);
+      currentWorld.boy.pos.copy(currentWorld.boy.homePos);
+    } else if (bedroomNightState === 'idle') {
+      currentWorld.boy.setLyingInBed(false);
+      currentWorld.boy.pos.copy(currentWorld.boy.homePos);
+    }
+  } else {
+    bedroomNightState = 'idle';
+  }
+  syncWorldBGM();
+}
+
+// --- INPUT HANDLING ---
+const keys = new Set();
+window.addEventListener('keydown', (e) => {
+  const k = e.key.toLowerCase();
+  keys.add(k);
+  if (minigames.isActive()) {
+    minigames.onKeyDown(k);
+    if (k === ' ') { e.preventDefault(); minigames.onJumpKey(); }
+    if (k === 'enter') { e.preventDefault(); minigames.onActionKey(); }
+    return;
+  }
+  if (k === ' ') { e.preventDefault(); player.jump(); }
+  if (k === 'enter') { e.preventDefault(); handleAction(); }
+});
+window.addEventListener('keyup', (e) => {
+  const k = e.key.toLowerCase();
+  keys.delete(k);
+  if (minigames.isActive()) minigames.onKeyUp(k);
+});
+
+let draggingCam = false;
+let lastPointerX = 0;
+let lastPointerY = 0;
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  if (ui.isModalOpen()) return;
+  if (minigames.isActive()) {
+    const ndcX = (e.clientX / window.innerWidth) * 2 - 1;
+    const ndcY = -(e.clientY / window.innerHeight) * 2 + 1;
+    minigames.onPointerDown(ndcX, ndcY);
+    if (minigames.isCustomCamera()) return;
+  }
+  draggingCam = true;
+  lastPointerX = e.clientX;
+  lastPointerY = e.clientY;
+});
+window.addEventListener('pointermove', (e) => {
+  if (minigames.isActive() && minigames.isCustomCamera()) {
+    const ndcX = (e.clientX / window.innerWidth) * 2 - 1;
+    const ndcY = -(e.clientY / window.innerHeight) * 2 + 1;
+    minigames.onPointerMove(ndcX, ndcY);
+    return;
+  }
+  if (!draggingCam) return;
+  const dx = e.clientX - lastPointerX;
+  const dy = e.clientY - lastPointerY;
+  lastPointerX = e.clientX;
+  lastPointerY = e.clientY;
+  // Exact 0.15 sensitivity from Godot isometric_camera.gd
+  yawDeg -= dx * 0.15;
+  pitchDeg = THREE.MathUtils.clamp(pitchDeg + dy * 0.15, 14.0, 76.0);
+});
+window.addEventListener('pointerup', () => {
+  if (minigames.isActive()) minigames.onPointerUp();
+  draggingCam = false;
+});
+window.addEventListener('wheel', (e) => {
+  if (currentWorld && currentWorld.cameraMode === 'interior') return;
+  camDist = THREE.MathUtils.clamp(camDist + (e.deltaY > 0 ? 1.2 : -1.2), 7.0, 24.0);
+}, { passive: true });
+
+// --- UI & MINIGAMES ---
+const ui = createUI({
+  onJump: () => {
+    if (minigames.isActive()) minigames.onJumpKey();
+    else player.jump();
+  },
+  onAction: () => {
+    if (minigames.isActive()) minigames.onActionKey();
+    else handleAction();
+  },
+  onToggleCycle: () => {
+    // Cycle cleanly through Día -> Tarde -> Noche -> Día
+    if (timeState === 'day') dayCycleT = 0.47;
+    else if (timeState === 'sunset') dayCycleT = 0.72;
+    else dayCycleT = 0.22;
+    applyDayNight(true);
+  }
+});
+
+const minigames = createMinigameManager({
+  scene,
+  ui,
+  audio,
+  camera,
+  player,
+  getWorld: () => currentWorld,
+  onExitToWorld: () => {
+    if (currentWorld) {
+      currentWorld.root.visible = true;
+      currentWorld.setNightState(isNight);
+    }
+    player.root.visible = true;
+    syncWorldBGM();
+  }
+});
+
+function findNearestTrigger() {
+  if (!currentWorld) return null;
+  let best = null;
+  let bestD = Infinity;
+  for (const t of currentWorld.triggers) {
+    const d = Math.hypot(player.pos.x - t.x, player.pos.z - t.z);
+    if (d <= t.radius && d < bestD) { bestD = d; best = t; }
+  }
+  return best;
+}
+
+function findNearestAnimal() {
+  if (!currentWorld) return null;
+  let best = null;
+  let bestD = Infinity;
+  for (const a of currentWorld.interactables) {
+    // Strict close range (1.45m) for sheep, Jaspecito & birds; 3.5m ONLY for barn stall animals behind fences
+    const maxR = (currentWorld.name === 'barn' && !a.isBoyNPC) ? 3.5 : 1.45;
+    const d = Math.hypot(player.pos.x - a.root.position.x, player.pos.z - a.root.position.z);
+    if (d <= maxR && d < bestD) { bestD = d; best = a; }
+  }
+  return best;
+}
+
+function handleAction() {
+  if (ui.isDialogueOpen()) {
+    ui.closeDialogue();
+    focusAnimal = null;
+    return;
+  }
+  if (ui.isModalOpen() || player.climbingStairs) return;
+
+  const trig = findNearestTrigger();
+  if (trig) {
+    const act = trig.action;
+    if (act.type === 'zone') {
+      ui.fadeTransition(() => enterZone(act.target, act.spawn));
+      return;
+    }
+    if (act.type === 'stairs_up' || act.type === 'stairs_down') {
+      player.climbingStairs = true;
+      ui.fadeTransition(() => {
+        player.climbingStairs = false;
+        enterZone(act.target, act.spawn);
+      });
+      return;
+    }
+    if (act.type === 'sleep_bed') {
+      if (!isNight) {
+        ui.showDialogue('Camita', 'Todavía es de día. ¡Puedes descansar aquí cuando llegue la noche!');
+      } else {
+        ui.fadeTransition(() => {
+          dayCycleT = 0.15;
+          applyDayNight(true);
+          ui.showDialogue('Camita', '¡Dormiste muy bien! Ya amaneció en la pradera.');
+        });
+      }
+      return;
+    }
+    if (act.type === 'minigame') {
+      minigames.requestStart(act.id, act);
+      return;
+    }
+  }
+
+  const animal = findNearestAnimal();
+  if (animal) {
+    if (animal.isBoyNPC) {
+      animal.facePoint(player.pos);
+      const line = animal.lyingInBed
+        ? 'Ven a descansar conmigo, cariño... ' + getBoyPoeticDialogue('night', 'house_f2')
+        : getBoyPoeticDialogue(timeState, currentWorld ? currentWorld.name : 'exterior');
+      ui.showDialogue(animal.animalName, line, () => { focusAnimal = null; });
+      return;
+    }
+    focusAnimal = animal;
+    audio.playSFX(animal.sfx);
+    const title = animal.animalName || 'Animalito';
+    const line = (isNight && animal.sleepDialogue) ? animal.sleepDialogue : animal.dialogue;
+    ui.showDialogue(title, line, () => { focusAnimal = null; });
+  }
+}
+
+// --- DAY / AFTERNOON (TARDE) / NIGHT CYCLE (Rich smooth tones & real shadows at all hours) ---
+const dayBg = new THREE.Color(0x356e2c);
+const sunsetBg = new THREE.Color(0x5e3e28);
+const nightBg = new THREE.Color(0x0f1a2b);
+const sunDay = new THREE.Color(0xfff1d6);
+const sunSunset = new THREE.Color(0xff8a3d);
+const sunNight = new THREE.Color(0x88a8ff);
+const hemiSkyDay = new THREE.Color(0xfff4dc);
+const hemiSkySunset = new THREE.Color(0xffb478);
+const hemiSkyNight = new THREE.Color(0x3c5485);
+const curBg = new THREE.Color();
+
+function smoothstep(edge0, edge1, x) {
+  const t = THREE.MathUtils.clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+function applyDayNight(forceSync = false) {
+  // 0.00..0.38 Day | 0.38..0.56 Sunset (Tarde) | 0.56..0.88 Night | 0.88..1.00 Dawn
+  let sunsetFactor = 0.0;
+  let nightFactor = 0.0;
+  if (dayCycleT >= 0.38 && dayCycleT < 0.48) {
+    sunsetFactor = smoothstep(0.38, 0.48, dayCycleT);
+  } else if (dayCycleT >= 0.48 && dayCycleT < 0.58) {
+    sunsetFactor = 1.0 - smoothstep(0.48, 0.58, dayCycleT);
+    nightFactor = smoothstep(0.48, 0.58, dayCycleT);
+  } else if (dayCycleT >= 0.58 && dayCycleT < 0.88) {
+    nightFactor = 1.0;
+  } else if (dayCycleT >= 0.88) {
+    nightFactor = 1.0 - smoothstep(0.88, 1.0, dayCycleT);
+    sunsetFactor = Math.sin(smoothstep(0.88, 1.0, dayCycleT) * Math.PI) * 0.7;
+  }
+
+  const nowNight = nightFactor >= 0.55;
+  const newTimeState = nowNight ? 'night' : (sunsetFactor >= 0.25 ? 'sunset' : 'day');
+  if (newTimeState !== timeState || forceSync) {
+    timeState = newTimeState;
+    ui.setCycleLabel(timeState === 'night' ? 'Noche' : (timeState === 'sunset' ? 'Tarde' : 'Día'));
+  }
+  if (nowNight !== isNight || forceSync) {
+    isNight = nowNight;
+    if (currentWorld) currentWorld.setNightState(isNight);
+    if (!isNight && worlds.house_f2 && worlds.house_f2.boy) {
+      bedroomNightState = 'idle';
+      worlds.house_f2.boy.setLyingInBed(false);
+      worlds.house_f2.boy.pos.copy(worlds.house_f2.boy.homePos);
+    }
+    syncWorldBGM();
+  }
+
+  if (minigames.isActive() && minigames.getSkyColor() !== null) {
+    skyDome.dome.visible = false;
+    scene.fog.density = 0;
+    scene.background = new THREE.Color(minigames.getSkyColor());
+    return;
+  }
+
+  if (currentWorld && currentWorld.name !== 'exterior') {
+    skyDome.dome.visible = false;
+    scene.fog.density = 0;
+    curBg.setHex(0x241c16);
+    scene.background = curBg;
+    hemiLight.color.setHex(0xffe9c8);
+    hemiLight.intensity = isNight ? 0.48 : 0.62;
+    sunLight.color.setHex(0xffe4b8);
+    sunLight.intensity = isNight ? 0.32 : 0.45;
+    sunLight.position.set(8, 16, 8);
+    return;
+  }
+
+  skyDome.dome.visible = true;
+  scene.fog.density = 0.0075;
+
+  // Smooth sun/moon arc so shadows move naturally across Day, Tarde & Night!
+  const sunAngle = dayCycleT * Math.PI * 2;
+  sunLight.position.set(
+    Math.cos(sunAngle) * 18,
+    12 + Math.abs(Math.sin(sunAngle)) * 12,
+    12
+  );
+
+  // Blend colors: Day -> Sunset (rich orange-gold) -> Night (crisp moonlight blue)
+  sunLight.color.copy(sunDay).lerp(sunSunset, sunsetFactor).lerp(sunNight, nightFactor);
+  sunLight.intensity = THREE.MathUtils.lerp(1.28, 0.95, sunsetFactor) * (1 - nightFactor) + 0.62 * nightFactor;
+
+  hemiLight.color.copy(hemiSkyDay).lerp(hemiSkySunset, sunsetFactor).lerp(hemiSkyNight, nightFactor);
+  hemiLight.intensity = THREE.MathUtils.lerp(0.75, 0.56, sunsetFactor) * (1 - nightFactor) + 0.38 * nightFactor;
+
+  curBg.copy(dayBg).lerp(sunsetBg, sunsetFactor).lerp(nightBg, nightFactor);
+  scene.background = curBg;
+  scene.fog.color.copy(curBg);
+  skyDome.mat.uniforms.uTopColor.value.setHex(0x4a9ee0).lerp(new THREE.Color(0x5a3d6e), sunsetFactor).lerp(new THREE.Color(0x091126), nightFactor);
+  skyDome.mat.uniforms.uHorizonColor.value.setHex(0xcbeeff).lerp(new THREE.Color(0xff9a52), sunsetFactor).lerp(new THREE.Color(0x162642), nightFactor);
+  skyDome.mat.uniforms.uBottomColor.value.copy(curBg);
+}
+
+// --- START GAME (exact Godot spawn: (-3.0, 0.0, 1.4)) ---
+enterZone('exterior', [-3.0, 0.0, 1.4]);
+applyDayNight(true);
+// Position camera immediately so frame 1 is exact
+updateOrbitCamera(1.0);
+
+let lastTime = performance.now();
+const moveVec = new THREE.Vector3();
+const forward = new THREE.Vector3();
+const right = new THREE.Vector3();
+
+function animate(now) {
+  requestAnimationFrame(animate);
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
+  const elapsed = now / 1000;
+
+  dayCycleT = (dayCycleT + dt / 240.0) % 1.0;
+  applyDayNight(false);
+
+  let ix = ui.joyVec.x;
+  let iy = ui.joyVec.y;
+  if (keys.has('w') || keys.has('arrowup')) iy -= 1;
+  if (keys.has('s') || keys.has('arrowdown')) iy += 1;
+  if (keys.has('a') || keys.has('arrowleft')) ix -= 1;
+  if (keys.has('d') || keys.has('arrowright')) ix += 1;
+
+  moveVec.set(0, 0, 0);
+  if (Math.hypot(ix, iy) > 0.08) {
+    camera.getWorldDirection(forward);
+    forward.y = 0;
+    forward.normalize();
+    right.crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+    moveVec.addScaledVector(right, ix);
+    moveVec.addScaledVector(forward, -iy);
+    if (moveVec.lengthSq() > 1) moveVec.normalize();
+  }
+
+  if (minigames.isActive()) {
+    ui.setPrompt('');
+    minigames.update(dt, elapsed, moveVec);
+    if (!minigames.isCustomCamera() && currentWorld) {
+      currentWorld.update(dt, elapsed, player.pos);
+      player.update(dt, moveVec, currentWorld.colliders, currentWorld.bounds);
+      updateOrbitCamera(dt);
+    }
+  } else if (currentWorld) {
+    if (!ui.isDialogueOpen() && !ui.isModalOpen()) {
+      player.update(dt, moveVec, currentWorld.colliders, currentWorld.bounds);
+      // Physical collision with exterior sheep (circle-circle push-out)
+      if (currentWorld.sheepList) {
+        for (const s of currentWorld.sheepList) {
+          const minD = 0.34 + (s.isPink ? 0.48 : 0.32);
+          const dx = player.pos.x - s.pos.x;
+          const dz = player.pos.z - s.pos.z;
+          const d = Math.hypot(dx, dz);
+          if (d < minD && d > 1e-5) {
+            const push = minD - d;
+            player.pos.x += (dx / d) * push;
+            player.pos.z += (dz / d) * push;
+          }
+        }
+      }
+      // Physical collision with Jaspecito (cannot walk through him!)
+      if (currentWorld.boy && !currentWorld.boy.lyingInBed) {
+        const b = currentWorld.boy;
+        const minD = 0.72;
+        const dx = player.pos.x - b.pos.x;
+        const dz = player.pos.z - b.pos.z;
+        const d = Math.hypot(dx, dz);
+        if (d < minD && d > 1e-5) {
+          const push = minD - d;
+          player.pos.x += (dx / d) * push;
+          player.pos.z += (dz / d) * push;
+        }
+      }
+    }
+    currentWorld.update(dt, elapsed, player.pos);
+
+    // Special Nighttime Bedroom Event: ONLY while in house_f2 at night!
+    if (currentWorld.name === 'house_f2' && currentWorld.boy) {
+      const boy = currentWorld.boy;
+      if (isNight && bedroomNightState === 'idle' && !ui.isDialogueOpen() && !ui.isModalOpen()) {
+        bedroomNightState = 'walking_to_player';
+      }
+      if (bedroomNightState === 'walking_to_player') {
+        const dx = boy.pos.x - player.pos.x;
+        const dz = boy.pos.z - player.pos.z;
+        const dist = Math.hypot(dx, dz) || 1;
+        const stopPt = new THREE.Vector3(player.pos.x + (dx / dist) * 1.15, 0, player.pos.z + (dz / dist) * 1.15);
+        if (boy.walkToward(stopPt, dt, 2.7)) {
+          boy.facePoint(player.pos);
+          bedroomNightState = 'waiting_dialogue';
+          ui.showDialogue('Jaspecito', 'Ven, es hora de dormir cariño.', () => {
+            bedroomNightState = 'walking_to_bed';
+          });
+        }
+      } else if (bedroomNightState === 'walking_to_bed') {
+        if (boy.walkToward(bedApproachPos, dt, 2.5)) {
+          boy.setLyingInBed(true);
+          bedroomNightState = 'in_bed';
+        }
+      }
+    }
+
+    const trig = findNearestTrigger();
+    const nearAnimal = trig ? null : findNearestAnimal();
+    ui.setPrompt(trig ? trig.label : (nearAnimal ? `Hablar con ${nearAnimal.animalName}` : ''));
+
+    updateOrbitCamera(dt);
+  }
+
+  renderer.render(scene, camera);
+}
+
+function updateOrbitCamera(dt) {
+  if (focusAnimal) {
+    const ap = focusAnimal.root.position;
+    const focusH = focusAnimal.focusHeight || 0.65;
+    // If interacting with the 2 posed sheep in the barn, center between both (z = -0.3)
+    const lookZ = (focusAnimal.stayPosed && currentWorld && currentWorld.name === 'barn') ? -0.3 : ap.z;
+    const lookTarget = new THREE.Vector3(ap.x, ap.y + focusH, lookZ);
+    const yaw = focusAnimal.visual ? (focusAnimal.root.rotation.y + focusAnimal.visual.rotation.y) : focusAnimal.root.rotation.y;
+    const frontDir = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)).normalize();
+    const distFront = (currentWorld && currentWorld.name === 'barn') ? 2.9 : 2.2;
+    const upOff = (currentWorld && currentWorld.name === 'barn') ? 1.45 : 1.05;
+    camDesired.copy(lookTarget).addScaledVector(frontDir, distFront).add(new THREE.Vector3(0, upOff, 0));
+    camDesired.y = Math.max(0.85, camDesired.y);
+    camera.position.lerp(camDesired, Math.min(1, dt * 7.0));
+    camera.lookAt(lookTarget);
+    return;
+  }
+
+  const yaw = THREE.MathUtils.degToRad(yawDeg);
+  const pitch = THREE.MathUtils.degToRad(pitchDeg);
+  const horiz = Math.cos(pitch) * camDist;
+  const vert = Math.sin(pitch) * camDist;
+
+  camTarget.set(player.pos.x, player.pos.y + 0.9, player.pos.z);
+  camDesired.set(
+    camTarget.x + Math.sin(yaw) * horiz,
+    Math.max(0.85, camTarget.y + vert),
+    camTarget.z + Math.cos(yaw) * horiz
+  );
+
+  if (currentWorld && currentWorld.cameraMode !== 'interior' && currentWorld.raycastWalls && currentWorld.raycastWalls.length) {
+    const dir = camDesired.clone().sub(camTarget);
+    const len = dir.length();
+    if (len > 0.01) {
+      camRaycaster.set(camTarget, dir.normalize());
+      camRaycaster.far = len;
+      const hits = camRaycaster.intersectObjects(currentWorld.raycastWalls, false);
+      if (hits.length > 0 && hits[0].distance > 1.2) {
+        camDesired.copy(camTarget).addScaledVector(dir, hits[0].distance - 0.35);
+      }
+    }
+  }
+
+  camera.position.lerp(camDesired, Math.min(1, dt * 8.0));
+  camera.lookAt(camTarget);
+}
+
+requestAnimationFrame(animate);

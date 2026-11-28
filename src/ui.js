@@ -1,0 +1,513 @@
+/**
+ * Responsive HUD, Touch Controls (210x210 Joystick, 140x140 Saltar, 144x120 Accionar),
+ * Top-Wide Dialogue Box, Zone/Cycle Pill, Instructions Modal, and Minigame HUD.
+ */
+export function createUI({ onJump, onAction, onToggleCycle }) {
+  const style = document.createElement('style');
+  style.textContent = `
+    .hud-layer {
+      position: fixed; inset: 0; pointer-events: none; z-index: 20;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      color: #fff; user-select: none; -webkit-user-select: none;
+    }
+    .top-bar {
+      position: absolute; top: 12px; left: 14px; right: 14px;
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+    }
+    .pill {
+      pointer-events: auto;
+      background: rgba(24, 22, 34, 0.78);
+      border: 1.5px solid rgba(255, 226, 148, 0.45);
+      border-radius: 14px; padding: 8px 14px;
+      backdrop-filter: blur(6px);
+      font-size: 14px; font-weight: 600;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.3);
+    }
+    .right-pills { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+    .cycle-btn {
+      cursor: pointer; transition: transform 0.1s;
+    }
+    .cycle-btn:active { transform: scale(0.95); }
+
+    /* Top-wide dialogue box so it NEVER blocks the animal being viewed */
+    .dialogue-box {
+      position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+      width: min(760px, 94vw);
+      background: rgba(24, 20, 32, 0.92);
+      border: 3px solid #f7cf63;
+      border-radius: 18px; padding: 18px 24px;
+      display: none; pointer-events: auto; z-index: 40;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    }
+    .dialogue-box.open { display: flex; justify-content: space-between; align-items: center; gap: 18px; }
+    .dialogue-name { color: #ffe07d; font-weight: 800; font-size: 22px; margin-bottom: 6px; }
+    .dialogue-text { font-size: 20px; line-height: 1.4; color: #fffdf7; }
+    .dialogue-close {
+      background: #f2be49; color: #2a1c0b; border: none; border-radius: 12px;
+      padding: 12px 18px; font-size: 17px; font-weight: 800; cursor: pointer; flex-shrink: 0;
+    }
+
+    /* Prompt Banner */
+    .prompt-banner {
+      position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%);
+      background: rgba(24, 20, 34, 0.85);
+      border: 2px solid #f6cf65; border-radius: 14px;
+      padding: 9px 18px; font-weight: 700; font-size: 15px;
+      display: none; pointer-events: auto; cursor: pointer; z-index: 25;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.35);
+    }
+    .prompt-banner.visible { display: block; }
+
+    /* Large Virtual Joystick (210x210) & Action Buttons (140x140, 144x120) */
+    .joystick-zone {
+      position: fixed; left: 22px; bottom: 22px;
+      width: 210px; height: 210px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.14);
+      border: 3px solid rgba(255, 255, 255, 0.42);
+      pointer-events: auto; touch-action: none;
+      display: flex; align-items: center; justify-content: center;
+      z-index: 30;
+    }
+    .joystick-knob {
+      width: 78px; height: 78px; border-radius: 50%;
+      background: rgba(255, 198, 214, 0.88);
+      border: 3px solid #fff;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+      pointer-events: none;
+      transform: translate(0px, 0px);
+    }
+    .action-cluster {
+      position: fixed; right: 22px; bottom: 22px;
+      display: flex; flex-direction: column; align-items: flex-end; gap: 14px;
+      z-index: 30; pointer-events: none;
+    }
+    .btn-accionar {
+      width: 144px; height: 120px; border-radius: 26px;
+      background: rgba(114, 194, 232, 0.86);
+      border: 3px solid #fff; color: #162a36;
+      font-size: 19px; font-weight: 800; cursor: pointer;
+      pointer-events: auto; touch-action: manipulation;
+      box-shadow: 0 6px 16px rgba(0,0,0,0.35);
+    }
+    .btn-saltar {
+      width: 140px; height: 140px; border-radius: 50%;
+      background: rgba(244, 206, 94, 0.88);
+      border: 3px solid #fff; color: #362508;
+      font-size: 20px; font-weight: 800; cursor: pointer;
+      pointer-events: auto; touch-action: manipulation;
+      box-shadow: 0 6px 16px rgba(0,0,0,0.35);
+    }
+    .btn-accionar:active, .btn-saltar:active { transform: scale(0.94); }
+
+    @media (max-width: 720px) {
+      .joystick-zone { width: 170px; height: 170px; left: 12px; bottom: 14px; }
+      .joystick-knob { width: 64px; height: 64px; }
+      .action-cluster { right: 12px; bottom: 14px; gap: 10px; }
+      .btn-accionar { width: 122px; height: 96px; font-size: 16px; }
+      .btn-saltar { width: 116px; height: 116px; font-size: 17px; }
+      .controls-hint { display: none; }
+    }
+
+    /* Minigame Top Banner & Instructions Modal */
+    .mg-hud {
+      position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
+      width: min(680px, 92vw);
+      background: rgba(24, 20, 34, 0.90);
+      border: 2px solid #f7cf63; border-radius: 16px;
+      padding: 12px 18px; display: none; pointer-events: auto; z-index: 45;
+      justify-content: space-between; align-items: center; gap: 12px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    }
+    .mg-hud.open { display: flex; }
+    .mg-title { color: #ffe07d; font-weight: 800; font-size: 17px; }
+    .mg-sub { color: #f6f4f0; font-size: 14px; margin-top: 2px; }
+    .mg-exit {
+      background: #e55b53; color: #fff; border: none; border-radius: 10px;
+      padding: 9px 15px; font-weight: 800; cursor: pointer;
+    }
+
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(12, 10, 20, 0.72);
+      display: none; align-items: center; justify-content: center;
+      z-index: 60; pointer-events: auto; backdrop-filter: blur(4px);
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      width: min(480px, 90vw);
+      background: #221d2e; border: 2px solid #f7cf63;
+      border-radius: 20px; padding: 24px; text-align: center;
+      box-shadow: 0 14px 40px rgba(0,0,0,0.55);
+    }
+    .modal-card h2 { margin: 0 0 10px; color: #ffe07d; font-size: 22px; }
+    .modal-card p { margin: 0 0 18px; line-height: 1.5; font-size: 15px; color: #f4efe6; white-space: pre-line; }
+    .modal-actions { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
+    .btn-primary {
+      background: #f4c64b; color: #2b1d07; border: none; border-radius: 12px;
+      padding: 11px 22px; font-weight: 800; font-size: 16px; cursor: pointer;
+    }
+    .btn-secondary {
+      background: #423b54; color: #fff; border: 1px solid #72688d; border-radius: 12px;
+      padding: 11px 18px; font-weight: 700; font-size: 15px; cursor: pointer;
+    }
+
+    /* Guitar Rhythm Lane Overlay */
+    .guitar-overlay {
+      position: fixed; inset: 0; pointer-events: none; z-index: 48;
+      display: none; flex-direction: column; justify-content: flex-end; align-items: center;
+      padding-bottom: 18px;
+    }
+    .guitar-overlay.open { display: flex; }
+    .guitar-lanes-box {
+      width: min(460px, 92vw); height: 290px; position: relative;
+      background: rgba(18, 16, 28, 0.65); border: 2px solid rgba(255, 224, 125, 0.55);
+      border-radius: 18px; overflow: hidden; pointer-events: none;
+    }
+    .guitar-hit-line {
+      position: absolute; left: 0; right: 0; bottom: 48px; height: 6px;
+      background: rgba(255, 226, 120, 0.85);
+    }
+    .guitar-note {
+      position: absolute; width: 42px; height: 22px; border-radius: 11px;
+      transform: translate(-50%, -50%);
+      border: 2px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+    }
+    .guitar-touch-row {
+      display: flex; gap: 10px; margin-top: 10px; pointer-events: auto;
+    }
+    .guitar-key-btn {
+      width: 78px; height: 62px; border-radius: 14px; border: 2px solid #fff;
+      font-weight: 800; font-size: 15px; color: #fff; cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .fade-curtain {
+      position: fixed; inset: 0; background: #0c0a14; opacity: 0;
+      pointer-events: none; transition: opacity 0.25s ease; z-index: 80;
+    }
+    .fade-curtain.active { opacity: 1; pointer-events: auto; }
+
+    /* Pancake Cooking Bar & Toast */
+    .pancake-ui {
+      position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%);
+      width: min(480px, 90vw);
+      background: rgba(24, 20, 34, 0.90); border: 2px solid #f7cf63;
+      border-radius: 18px; padding: 14px 18px;
+      display: none; flex-direction: column; align-items: center; gap: 10px;
+      z-index: 48; pointer-events: auto;
+      box-shadow: 0 8px 26px rgba(0,0,0,0.45);
+    }
+    .pancake-ui.open { display: flex; }
+    .pancake-bar-wrap {
+      width: 100%; height: 28px; border-radius: 14px;
+      background: #2e293d; border: 2px solid #fff3; position: relative; overflow: hidden;
+    }
+    .pancake-zone-perfect {
+      position: absolute; left: 48%; width: 26%; top: 0; bottom: 0;
+      background: linear-gradient(90deg, #52c962, #f5cf52);
+    }
+    .pancake-zone-burn {
+      position: absolute; left: 74%; width: 26%; top: 0; bottom: 0;
+      background: rgba(215, 65, 55, 0.72);
+    }
+    .pancake-needle {
+      position: absolute; left: 0%; top: 0; bottom: 0; width: 6px;
+      background: #ffffff; box-shadow: 0 0 8px #fff; transform: translateX(-50%);
+    }
+    .pancake-msg {
+      font-size: 20px; font-weight: 800; color: #ffe07d; min-height: 26px; text-align: center;
+    }
+    .pancake-btn {
+      background: #f4c64b; color: #2b1d07; border: none; border-radius: 12px;
+      padding: 10px 26px; font-weight: 800; font-size: 17px; cursor: pointer;
+    }
+
+    /* Foreground Retro CRT TV for Space Invaders */
+    .tv-overlay {
+      position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+      z-index: 28; pointer-events: none; background: rgba(12, 10, 18, 0.55);
+    }
+    .tv-overlay.open { display: flex; }
+    .tv-bezel {
+      background: linear-gradient(145deg, #3b3742, #232028);
+      border: 6px solid #595264; border-radius: 28px;
+      padding: 18px 22px 24px; box-shadow: 0 20px 60px rgba(0,0,0,0.75);
+      display: flex; flex-direction: column; align-items: center; gap: 8px;
+    }
+    .tv-screen {
+      width: min(640px, 86vw); height: min(440px, 56vh);
+      background: #060912; border: 4px solid #121018; border-radius: 14px;
+      display: block; image-rendering: pixelated;
+    }
+    .tv-label { color: #c7bfd4; font-size: 13px; font-weight: 700; letter-spacing: 1px; }
+  `;
+  document.head.appendChild(style);
+
+  const layer = document.createElement('div');
+  layer.className = 'hud-layer';
+  layer.innerHTML = `
+    <div class="top-bar">
+      <div class="pill controls-hint">Pradera de Ovejitas | WASD/Joystick: Mover | Enter/Accionar: Animalitos | Espacio: Saltar</div>
+      <div class="right-pills">
+        <div class="pill" id="zone-pill">Pradera</div>
+        <button class="pill cycle-btn" id="cycle-btn">Ciclo: Día</button>
+      </div>
+    </div>
+
+    <div class="dialogue-box" id="dialogue-box">
+      <div>
+        <div class="dialogue-name" id="dialogue-name"></div>
+        <div class="dialogue-text" id="dialogue-text"></div>
+      </div>
+      <button class="dialogue-close" id="dialogue-close">Cerrar</button>
+    </div>
+
+    <div class="mg-hud" id="mg-hud">
+      <div>
+        <div class="mg-title" id="mg-title"></div>
+        <div class="mg-sub" id="mg-sub"></div>
+      </div>
+      <button class="mg-exit" id="mg-exit">Salir</button>
+    </div>
+
+    <div class="guitar-overlay" id="guitar-overlay">
+      <div class="guitar-lanes-box" id="guitar-lanes-box">
+        <div class="guitar-hit-line"></div>
+      </div>
+      <div class="guitar-touch-row" id="guitar-touch-row"></div>
+    </div>
+
+    <div class="pancake-ui" id="pancake-ui">
+      <div class="pancake-msg" id="pancake-msg">Arrastra el tarrito de masa a la sartén</div>
+      <div class="pancake-bar-wrap">
+        <div class="pancake-zone-perfect"></div>
+        <div class="pancake-zone-burn"></div>
+        <div class="pancake-needle" id="pancake-needle"></div>
+      </div>
+      <button class="pancake-btn" id="pancake-btn">Echar Masa / Voltear</button>
+    </div>
+
+    <div class="tv-overlay" id="tv-overlay">
+      <div class="tv-bezel">
+        <canvas class="tv-screen" id="tv-canvas" width="560" height="390"></canvas>
+        <div class="tv-label">PRADERA TV — SPACE INVADERS (Joystick/A-D: Mover | Accionar: Disparar)</div>
+      </div>
+    </div>
+
+    <div class="prompt-banner" id="prompt-banner"></div>
+
+    <div class="joystick-zone" id="joystick-zone">
+      <div class="joystick-knob" id="joystick-knob"></div>
+    </div>
+
+    <div class="action-cluster" id="action-cluster">
+      <button class="btn-accionar" id="btn-accionar">Accionar</button>
+      <button class="btn-saltar" id="btn-saltar">Saltar</button>
+    </div>
+
+    <div class="modal-backdrop" id="modal-backdrop">
+      <div class="modal-card">
+        <h2 id="modal-title"></h2>
+        <p id="modal-body"></p>
+        <div class="modal-actions" id="modal-actions"></div>
+      </div>
+    </div>
+
+    <div class="fade-curtain" id="fade-curtain"></div>
+  `;
+  document.body.appendChild(layer);
+
+  const zonePill = layer.querySelector('#zone-pill');
+  const cycleBtn = layer.querySelector('#cycle-btn');
+  const dialogueBox = layer.querySelector('#dialogue-box');
+  const dialogueName = layer.querySelector('#dialogue-name');
+  const dialogueText = layer.querySelector('#dialogue-text');
+  const dialogueClose = layer.querySelector('#dialogue-close');
+  const promptBanner = layer.querySelector('#prompt-banner');
+  const joyZone = layer.querySelector('#joystick-zone');
+  const joyKnob = layer.querySelector('#joystick-knob');
+  const actionCluster = layer.querySelector('#action-cluster');
+  const btnAccionar = layer.querySelector('#btn-accionar');
+  const btnSaltar = layer.querySelector('#btn-saltar');
+  const mgHud = layer.querySelector('#mg-hud');
+  const mgTitle = layer.querySelector('#mg-title');
+  const mgSub = layer.querySelector('#mg-sub');
+  const mgExit = layer.querySelector('#mg-exit');
+  const modalBackdrop = layer.querySelector('#modal-backdrop');
+  const modalTitle = layer.querySelector('#modal-title');
+  const modalBody = layer.querySelector('#modal-body');
+  const modalActions = layer.querySelector('#modal-actions');
+  const guitarOverlay = layer.querySelector('#guitar-overlay');
+  const guitarLanesBox = layer.querySelector('#guitar-lanes-box');
+  const guitarTouchRow = layer.querySelector('#guitar-touch-row');
+  const pancakeUI = layer.querySelector('#pancake-ui');
+  const pancakeMsg = layer.querySelector('#pancake-msg');
+  const pancakeNeedle = layer.querySelector('#pancake-needle');
+  const pancakeBtn = layer.querySelector('#pancake-btn');
+  const tvOverlay = layer.querySelector('#tv-overlay');
+  const tvCanvas = layer.querySelector('#tv-canvas');
+  const fadeCurtain = layer.querySelector('#fade-curtain');
+
+  const joyVec = { x: 0, y: 0 };
+  let joyPointerId = null;
+
+  function updateJoy(clientX, clientY) {
+    const rect = joyZone.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const maxR = rect.width * 0.36;
+    let dx = clientX - cx;
+    let dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxR) {
+      dx = (dx / dist) * maxR;
+      dy = (dy / dist) * maxR;
+    }
+    joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+    joyVec.x = dx / maxR;
+    joyVec.y = dy / maxR;
+  }
+
+  joyZone.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    joyPointerId = e.pointerId;
+    joyZone.setPointerCapture(e.pointerId);
+    updateJoy(e.clientX, e.clientY);
+  });
+  joyZone.addEventListener('pointermove', (e) => {
+    if (e.pointerId === joyPointerId) {
+      e.stopPropagation();
+      updateJoy(e.clientX, e.clientY);
+    }
+  });
+  const resetJoy = (e) => {
+    if (e.pointerId === joyPointerId) {
+      joyPointerId = null;
+      joyVec.x = 0;
+      joyVec.y = 0;
+      joyKnob.style.transform = 'translate(0px, 0px)';
+    }
+  };
+  joyZone.addEventListener('pointerup', resetJoy);
+  joyZone.addEventListener('pointercancel', resetJoy);
+
+  btnSaltar.addEventListener('pointerdown', (e) => { e.stopPropagation(); onJump(); });
+  btnAccionar.addEventListener('pointerdown', (e) => { e.stopPropagation(); onAction(); });
+  promptBanner.addEventListener('click', (e) => { e.stopPropagation(); onAction(); });
+  cycleBtn.addEventListener('click', (e) => { e.stopPropagation(); onToggleCycle(); });
+
+  let dialogueOpen = false;
+  let onDialogueClosed = null;
+  function closeDialogue() {
+    dialogueOpen = false;
+    dialogueBox.classList.remove('open');
+    if (onDialogueClosed) {
+      const cb = onDialogueClosed;
+      onDialogueClosed = null;
+      cb();
+    }
+  }
+  dialogueClose.addEventListener('click', (e) => { e.stopPropagation(); closeDialogue(); });
+
+  return {
+    joyVec,
+    guitarLanesBox,
+    guitarTouchRow,
+    pancakeMsg,
+    pancakeNeedle,
+    pancakeBtn,
+    tvCanvas,
+    isDialogueOpen() { return dialogueOpen; },
+    isModalOpen() { return modalBackdrop.classList.contains('open'); },
+    setZoneName(name) { zonePill.textContent = name; },
+    setCycleLabel(labelOrNight) {
+      if (typeof labelOrNight === 'string') cycleBtn.textContent = `Ciclo: ${labelOrNight}`;
+      else cycleBtn.textContent = `Ciclo: ${labelOrNight ? 'Noche' : 'Día'}`;
+    },
+    setPrompt(text) {
+      if (text) {
+        promptBanner.textContent = `[Enter / Accionar] ${text}`;
+        promptBanner.classList.add('visible');
+      } else {
+        promptBanner.classList.remove('visible');
+      }
+    },
+    showDialogue(name, text, onClose) {
+      dialogueOpen = true;
+      onDialogueClosed = onClose || null;
+      dialogueName.textContent = name;
+      dialogueText.textContent = text;
+      dialogueBox.classList.add('open');
+    },
+    closeDialogue,
+    setControlsVisible(visible) {
+      joyZone.style.display = visible ? 'flex' : 'none';
+      actionCluster.style.display = visible ? 'flex' : 'none';
+      btnSaltar.style.display = visible ? 'block' : 'none';
+      btnAccionar.style.display = visible ? 'block' : 'none';
+    },
+    setControlsMode(mode) {
+      if (mode === 'none') {
+        joyZone.style.display = 'none';
+        actionCluster.style.display = 'none';
+      } else if (mode === 'tv') {
+        joyZone.style.display = 'flex';
+        actionCluster.style.display = 'flex';
+        btnAccionar.style.display = 'block';
+        btnSaltar.style.display = 'none';
+      } else {
+        joyZone.style.display = 'flex';
+        actionCluster.style.display = 'flex';
+        btnAccionar.style.display = 'block';
+        btnSaltar.style.display = 'block';
+      }
+    },
+    setPancakeUIVisible(v) {
+      pancakeUI.classList.toggle('open', v);
+    },
+    setTVOverlayVisible(v) {
+      tvOverlay.classList.toggle('open', v);
+    },
+    showMinigameHUD(title, sub, onExit) {
+      mgTitle.textContent = title;
+      mgSub.textContent = sub;
+      mgHud.classList.add('open');
+      mgExit.onclick = (e) => { e.stopPropagation(); onExit(); };
+    },
+    updateMinigameSub(sub) {
+      mgSub.textContent = sub;
+    },
+    hideMinigameHUD() {
+      mgHud.classList.remove('open');
+    },
+    setGuitarOverlayVisible(v) {
+      guitarOverlay.classList.toggle('open', v);
+    },
+    showModal(title, body, buttons) {
+      modalTitle.textContent = title;
+      modalBody.textContent = body;
+      modalActions.innerHTML = '';
+      for (const b of buttons) {
+        const btn = document.createElement('button');
+        btn.className = b.primary ? 'btn-primary' : 'btn-secondary';
+        btn.textContent = b.label;
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          modalBackdrop.classList.remove('open');
+          if (b.onClick) b.onClick();
+        };
+        modalActions.appendChild(btn);
+      }
+      modalBackdrop.classList.add('open');
+    },
+    hideModal() {
+      modalBackdrop.classList.remove('open');
+    },
+    async fadeTransition(fn) {
+      fadeCurtain.classList.add('active');
+      await new Promise((r) => setTimeout(r, 240));
+      await fn();
+      fadeCurtain.classList.remove('active');
+    }
+  };
+}
