@@ -885,6 +885,128 @@ export function createChick(isBlack = false) {
   };
 }
 
+/**
+ * Creates a cute 3D Adult Duck (4 color variants: white, mallard-green head, cream, warm brown).
+ */
+export function createDuck(variant = 0, opts = {}) {
+  const root = new THREE.Group();
+  const visual = new THREE.Group();
+  root.add(visual);
+
+  const isMallard = variant === 1;
+  const bodyColors = [0xfaf6ee, 0xc7b9a5, 0xf3e4c6, 0xb8865c];
+  const headColors = [0xfaf6ee, 0x2a6b48, 0xf3e4c6, 0x9e6c45];
+  const matBody = makeMat(bodyColors[variant % 4], 0.82);
+  const matHead = makeMat(headColors[variant % 4], 0.78);
+  const matWing = makeMat(variant === 0 ? 0xebe4d6 : 0x8c6e54, 0.85);
+  const matBill = makeMat(0xf29a2e, 0.55);
+  const matEye = makeMat(0x1f1612, 0.15);
+  const matShine = makeMat(0xffffff, 0.1);
+
+  // Plump rounded duck body + tail + folded wings
+  addSphere(visual, 0.24, [0, 0.22, 0], matBody, [0.95, 0.82, 1.32]);
+  addPrism(visual, [0.14, 0.16, 0.18], [0, 0.28, -0.28], matBody, [-35, 0, 0]);
+  for (const sx of [-1, 1]) {
+    addSphere(visual, 0.12, [sx * 0.20, 0.23, -0.02], matWing, [0.42, 0.72, 1.2]);
+  }
+  // Neck & head
+  addCylinder(visual, 0.085, 0.105, 0.16, [0, 0.36, 0.18], matHead);
+  if (isMallard) {
+    addTorus(visual, 0.082, 0.098, [0, 0.34, 0.18], makeMat(0xfaf8f5, 0.8), [0, 0, 0]);
+  }
+  addSphere(visual, 0.14, [0, 0.47, 0.20], matHead, [0.96, 0.94, 1.04]);
+  // Broad flat orange duck bill
+  addBox(visual, [0.13, 0.045, 0.15], [0, 0.44, 0.34], matBill);
+  // Glossy eyes with shine
+  for (const sx of [-1, 1]) {
+    addSphere(visual, 0.024, [sx * 0.10, 0.50, 0.27], matEye);
+    addSphere(visual, 0.009, [sx * 0.10 + 0.007, 0.51, 0.285], matShine);
+  }
+  // Webbed feet (hidden slightly when swimming)
+  if (!opts.isSitting) {
+    addCylinder(visual, 0.018, 0.018, 0.12, [-0.08, 0.06, 0.02], matBill);
+    addCylinder(visual, 0.018, 0.018, 0.12, [0.08, 0.06, 0.02], matBill);
+    addBox(visual, [0.08, 0.02, 0.11], [-0.08, 0.01, 0.05], matBill);
+    addBox(visual, [0.08, 0.02, 0.11], [0.08, 0.01, 0.05], matBill);
+  }
+
+  const pos = opts.pos || [0, 0, 0];
+  root.position.set(pos[0], pos[1] || 0, pos[2]);
+
+  return {
+    root,
+    visual,
+    isAnimal: true,
+    species: 'DUCK',
+    animalName: opts.name || (variant === 0 ? 'Mamá Pata' : 'Patito Grande'),
+    dialogue: opts.dialogue || '¡Cuac, cuac~! Qué fresquita está el agua del laguito.',
+    sleepDialogue: 'Cuac... zzz... Duerme acurrucado en su nidito.',
+    focusHeight: 0.45,
+    sfx: 'duck',
+    pos: root.position,
+    facingYaw: opts.yaw || 0,
+    sleeping: !!opts.isSitting,
+    phase: Math.random() * 6.28,
+    setSleeping(val) {
+      this.sleeping = val;
+      visual.position.y = val ? -0.05 : 0;
+    },
+    update(dt) {
+      this.phase += dt * (this.sleeping ? 1.5 : 3.2);
+      if (this.sleeping) {
+        visual.rotation.z = Math.sin(this.phase) * 0.04;
+      } else {
+        visual.rotation.z = Math.sin(this.phase) * 0.06;
+        visual.position.y = Math.sin(this.phase * 1.4) * 0.02;
+      }
+    }
+  };
+}
+
+/**
+ * Creates a tiny fluffy yellow Baby Duckling ("patito bebé").
+ */
+export function createDuckling(opts = {}) {
+  const root = new THREE.Group();
+  const visual = new THREE.Group();
+  root.add(visual);
+
+  const matBody = makeMat(0xfce055, 0.85);
+  const matBill = makeMat(0xf0932b, 0.55);
+  const matEye = makeMat(0x1c1410, 0.15);
+
+  addSphere(visual, 0.12, [0, 0.13, 0], matBody, [0.95, 0.88, 1.2]);
+  addSphere(visual, 0.095, [0, 0.24, 0.09], matBody);
+  addBox(visual, [0.075, 0.028, 0.08], [0, 0.22, 0.19], matBill);
+  addSphere(visual, 0.016, [-0.055, 0.26, 0.15], matEye);
+  addSphere(visual, 0.016, [0.055, 0.26, 0.15], matEye);
+
+  const pos = opts.pos || [0, 0, 0];
+  root.position.set(pos[0], pos[1] || 0, pos[2]);
+
+  return {
+    root,
+    visual,
+    isAnimal: true,
+    species: 'DUCKLING',
+    animalName: 'Patito Bebé',
+    dialogue: '¡Cuac, cuac! ¡Siguiendo a mamá por el laguito!',
+    sleepDialogue: 'Pío-cuac... zzz... Duerme hecho una bolita en el nido.',
+    focusHeight: 0.26,
+    sfx: 'duck',
+    pos: root.position,
+    facingYaw: 0,
+    sleeping: !!opts.isSitting,
+    phase: Math.random() * 6.28,
+    setSleeping(val) { this.sleeping = val; },
+    update(dt) {
+      this.phase += dt * (this.sleeping ? 1.8 : 4.5);
+      visual.position.y = this.sleeping ? 0 : Math.abs(Math.sin(this.phase)) * 0.022;
+      visual.rotation.z = Math.sin(this.phase) * 0.06;
+    }
+  };
+}
+
 export function createGuitarProp(pos = [0, 0, 0], rotDeg = [0, 0, 0]) {
   const g = new THREE.Group();
   g.position.set(pos[0], pos[1], pos[2]);

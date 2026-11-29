@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { createSkyDome } from './meshHelpers.js?v=16';
-import { createFarmerPlayer, getBoyPoeticDialogue } from './models.js?v=16';
+import { createSkyDome } from './meshHelpers.js?v=17';
+import { createFarmerPlayer, getBoyPoeticDialogue } from './models.js?v=17';
 import {
   buildExteriorWorld, buildHouseF1World, buildHouseF2World,
-  buildBarnWorld, buildCoopWorld
-} from './worlds.js?v=16';
-import { createUI } from './ui.js?v=16';
-import { createMinigameManager } from './minigames.js?v=16';
+  buildBarnWorld, buildCoopWorld, buildDuckHouseWorld
+} from './worlds.js?v=17';
+import { createUI } from './ui.js?v=17';
+import { createMinigameManager } from './minigames.js?v=17';
 
 // --- AUDIO MANAGER (Gesture-safe) ---
 function createAudioManager() {
@@ -49,8 +49,35 @@ function createAudioManager() {
     return oneShot;
   }
 
+  let audioCtx = null;
+  function playQuack() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const filt = audioCtx.createBiquadFilter();
+      const gain = audioCtx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(340, now + 0.14);
+      filt.type = 'bandpass';
+      filt.frequency.setValueAtTime(1150, now);
+      filt.Q.value = 3.2;
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.22, now + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      osc.connect(filt).connect(gain).connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.19);
+    } catch {}
+  }
+
   function playSFX(name) {
     if (!unlocked || !name) return;
+    if (name === 'duck') { playQuack(); return; }
     const s = new Audio(`./audio/sfx_${name}.wav`);
     s.volume = 0.65;
     s.play().catch(() => { });
@@ -115,6 +142,7 @@ const worlds = {
   house_f2: buildHouseF2World(),
   barn: buildBarnWorld(),
   coop: buildCoopWorld(),
+  duck_house: buildDuckHouseWorld(),
 };
 
 const ZONE_LABELS = {
@@ -123,6 +151,7 @@ const ZONE_LABELS = {
   house_f2: 'Casita - Habitacion',
   barn: 'Establo Interior',
   coop: 'Gallinero',
+  duck_house: 'Casita de Patos',
 };
 
 let currentWorld = null;
@@ -161,6 +190,7 @@ function enterZone(name, spawn = [-3.0, 0, 1.4]) {
   player.root.visible = true;
   player.pos.set(spawn[0], spawn[1] || 0, spawn[2]);
   currentWorld.setNightState(isNight);
+  if (currentWorld.setTimeState) currentWorld.setTimeState(timeState);
   ui.setZoneName(ZONE_LABELS[name] || name);
   if (currentWorld.cameraMode === 'interior') {
     camDist = THREE.MathUtils.clamp(camDist, 12.5, 18.0);
@@ -341,8 +371,10 @@ function findNearestAnimal() {
   let best = null;
   let bestD = Infinity;
   for (const a of currentWorld.interactables) {
-    // Strict close range (1.45m) for sheep, Jaspecito & birds; 3.5m ONLY for barn stall animals behind fences
-    const maxR = (currentWorld.name === 'barn' && !a.isBoyNPC) ? 3.5 : 1.45;
+    if (!a.root.visible) continue;
+    // Strict close range (1.45m) for sheep, Jaspecito & birds; 2.4m for ducks in pond/nests; 3.5m for barn stalls
+    const isDuck = (a.species === 'DUCK' || a.species === 'DUCKLING');
+    const maxR = (currentWorld.name === 'barn' && !a.isBoyNPC) ? 3.5 : (isDuck ? 2.4 : 1.45);
     const d = Math.hypot(player.pos.x - a.root.position.x, player.pos.z - a.root.position.z);
     if (d <= maxR && d < bestD) { bestD = d; best = a; }
   }
@@ -403,7 +435,8 @@ function handleAction() {
     focusAnimal = animal;
     audio.playSFX(animal.sfx);
     const title = animal.animalName || 'Animalito';
-    const line = (isNight && animal.sleepDialogue) ? animal.sleepDialogue : animal.dialogue;
+    const isAsleep = animal.sleeping || (isNight && animal.sleepDialogue);
+    const line = (isAsleep && animal.sleepDialogue) ? animal.sleepDialogue : animal.dialogue;
     ui.showDialogue(title, line, () => { focusAnimal = null; });
   }
 }
@@ -446,6 +479,9 @@ function applyDayNight(forceSync = false) {
   if (newTimeState !== timeState || forceSync) {
     timeState = newTimeState;
     ui.setCycleLabel(timeState === 'night' ? 'Noche' : (timeState === 'sunset' ? 'Tarde' : 'Día'));
+    for (const w of Object.values(worlds)) {
+      if (w && w.setTimeState) w.setTimeState(timeState);
+    }
   }
   if (nowNight !== isNight || forceSync) {
     isNight = nowNight;

@@ -6,7 +6,8 @@ import {
 } from './meshHelpers.js';
 import {
   SHEEP_STYLES, ANIMAL_TYPES,
-  createSheep, createFarmAnimal, createHen, createChick, createGuitarProp, createFarmerBoy, separateSheep
+  createSheep, createFarmAnimal, createHen, createChick, createGuitarProp, createFarmerBoy, separateSheep,
+  createDuck, createDuckling
 } from './models.js';
 
 function addTrigger(triggers, x, z, radius, label, action) {
@@ -393,6 +394,131 @@ export function buildExteriorWorld() {
   root.add(boy.root);
   interactables.push(boy);
 
+  // --- 10. LAGUITO + CASITA DE PATOS + 4 PATOS GRANDES + 6 PATITOS BEBÉ ---
+  const pondCenter = new THREE.Vector3(-11.4, 0, 10.0);
+  const pondRx = 3.2;
+  const pondRz = 2.4;
+  const pondGroup = new THREE.Group();
+  pondGroup.position.copy(pondCenter);
+  root.add(pondGroup);
+
+  // Muddy bank rim + GLSL animated water surface
+  const matBank = makeMat(0x6e5438, 0.92);
+  const matLily = makeMat(0x4ba346, 0.78);
+  const matLotus = makeMat(0xf49cb4, 0.65);
+  const matReed = makeMat(0x4b7d38, 0.85);
+  const matCattail = makeMat(0x5c3a21, 0.85);
+  const bankMesh = addCylinder(pondGroup, 1.0, 1.05, 0.06, [0, 0.01, 0], matBank, [0, 0, 0], 24);
+  bankMesh.scale.set(pondRx + 0.45, 1, pondRz + 0.45);
+  const pondWater = addCylinder(pondGroup, 1.0, 1.0, 0.07, [0, 0.025, 0], matWater, [0, 0, 0], 24);
+  pondWater.scale.set(pondRx, 1, pondRz);
+  // Decorative shoreline rocks, reeds & lily pads
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2;
+    const rx = Math.cos(a) * (pondRx + 0.25);
+    const rz = Math.sin(a) * (pondRz + 0.25);
+    addSphere(pondGroup, 0.22 + (i % 3) * 0.08, [rx, 0.08, rz], matStone, [1.2, 0.65, 1.0], 8, 6);
+    if (i % 3 === 0) {
+      addCylinder(pondGroup, 0.025, 0.035, 0.85, [rx * 1.06, 0.42, rz * 1.06], matReed);
+      addCapsule(pondGroup, 0.045, 0.22, [rx * 1.06, 0.78, rz * 1.06], matCattail);
+    }
+  }
+  for (const [lx, lz, hasFlower] of [[-1.6, 0.8, true], [1.7, -0.7, true], [0.4, 1.3, false], [-1.1, -1.2, false]]) {
+    addCylinder(pondGroup, 0.34, 0.34, 0.02, [lx, 0.065, lz], matLily, [0, 0, 0], 14);
+    if (hasFlower) addSphere(pondGroup, 0.11, [lx, 0.12, lz], matLotus, [1.1, 0.7, 1.1], 8, 6);
+  }
+  addCollider(colliders, pondCenter.x, pondCenter.z, pondRx * 1.65, pondRz * 1.65);
+
+  // Casita de Patos right beside the pond at (-14.4, 0, 5.8)
+  const duckHousePos = new THREE.Vector3(-14.4, 0, 5.8);
+  const duckDoorPos = new THREE.Vector3(-13.8, 0, 7.1);
+  const duckHouse = new THREE.Group();
+  duckHouse.position.copy(duckHousePos);
+  root.add(duckHouse);
+  const matDuckWall = makeWoodPlankMat(0xc89a64, 3, 2);
+  const matDuckRoof = makeWoodPlankMat(0x527d8a, 3, 2);
+  const dhBody = addBox(duckHouse, [3.0, 1.85, 2.5], [0, 0.92, 0], matDuckWall);
+  raycastWalls.push(dhBody);
+  addPrism(duckHouse, [3.5, 1.2, 3.0], [0, 2.45, 0], matDuckRoof);
+  // Warm arched doorway + wooden ramp toward the pond
+  addBox(duckHouse, [0.95, 1.25, 0.14], [0.4, 0.62, 1.26], makeMat(0x3a2415, 0.9));
+  addBox(duckHouse, [1.12, 0.12, 0.16], [0.4, 1.28, 1.26], matCoopTrim);
+  addBox(duckHouse, [0.92, 0.08, 0.95], [0.4, 0.08, 1.72], matCoopTrim, [14, 0, 0]);
+  addCollider(colliders, duckHousePos.x, duckHousePos.z, 3.2, 2.7);
+  addTrigger(triggers, duckDoorPos.x, duckDoorPos.z + 0.5, 1.55, 'Entrar a la Casita de Patos', {
+    type: 'zone', target: 'duck_house', spawn: [0, 0, 3.0]
+  });
+
+  // 4 Adult Ducks + 6 Baby Ducklings (4 babies calmly follow Mother Duck #0 around the pond!)
+  const allDucks = [];
+  function randomPondPoint() {
+    const a = Math.random() * Math.PI * 2;
+    const r = 0.25 + Math.random() * 0.58;
+    return new THREE.Vector3(
+      pondCenter.x + Math.cos(a) * pondRx * r,
+      0,
+      pondCenter.z + Math.sin(a) * pondRz * r
+    );
+  }
+
+  const motherDuck = createDuck(0, { pos: [pondCenter.x, 0.04, pondCenter.z], name: 'Mamá Pata' });
+  motherDuck.swimTarget = randomPondPoint();
+  motherDuck.insideHouse = false;
+  root.add(motherDuck.root);
+  allDucks.push(motherDuck);
+  interactables.push(motherDuck);
+
+  const followerBabies = [];
+  for (let i = 0; i < 4; i++) {
+    const b = createDuckling({ pos: [pondCenter.x - 0.55 * (i + 1), 0.04, pondCenter.z] });
+    b.insideHouse = false;
+    root.add(b.root);
+    followerBabies.push(b);
+    allDucks.push(b);
+    interactables.push(b);
+  }
+
+  const freeDucks = [];
+  for (let v = 1; v < 4; v++) {
+    const sp = randomPondPoint();
+    const d = createDuck(v, { pos: [sp.x, 0.04, sp.z], name: v === 1 ? 'Pato Verde' : 'Patito Grande' });
+    d.swimTarget = randomPondPoint();
+    d.insideHouse = false;
+    root.add(d.root);
+    freeDucks.push(d);
+    allDucks.push(d);
+    interactables.push(d);
+  }
+  for (let i = 0; i < 2; i++) {
+    const sp = randomPondPoint();
+    const b = createDuckling({ pos: [sp.x, 0.04, sp.z] });
+    b.swimTarget = randomPondPoint();
+    b.insideHouse = false;
+    root.add(b.root);
+    freeDucks.push(b);
+    allDucks.push(b);
+    interactables.push(b);
+  }
+
+  let ducksShouldRest = false;
+
+  function moveDuckToward(d, target, speed, dt) {
+    const dx = target.x - d.pos.x;
+    const dz = target.z - d.pos.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.16) return true;
+    const step = Math.min(dist, speed * dt);
+    d.pos.x += (dx / dist) * step;
+    d.pos.z += (dz / dist) * step;
+    const targetYaw = Math.atan2(dx, dz);
+    let diff = targetYaw - d.facingYaw;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    d.facingYaw += diff * Math.min(1, dt * 5);
+    d.visual.rotation.y = d.facingYaw;
+    return false;
+  }
+
   return {
     name: 'exterior',
     root,
@@ -406,6 +532,20 @@ export function buildExteriorWorld() {
     corralGate,
     corralBounds,
     boy,
+    setTimeState(state) {
+      const restNow = (state === 'sunset' || state === 'night');
+      if (!restNow && ducksShouldRest) {
+        // Dawn/Day: ducks emerge from the duck house doorway and walk back out to the pond!
+        allDucks.forEach((d, idx) => {
+          if (d.insideHouse) {
+            d.insideHouse = false;
+            d.root.visible = true;
+            d.pos.set(duckDoorPos.x + (idx % 3 - 1) * 0.25, 0.02, duckDoorPos.z + idx * 0.22);
+          }
+        });
+      }
+      ducksShouldRest = restNow;
+    },
     setNightState(isNight) {
       for (const l of lanterns) l.intensity = isNight ? 2.2 : 0;
       for (const ff of fireflies) ff.visible = isNight;
@@ -430,6 +570,48 @@ export function buildExteriorWorld() {
       }
       for (const s of sheepList) s.update(dt, playerPos, colliders, sheepBounds, troughSpots);
       separateSheep(sheepList);
+
+      // Update Ducks & Ducklings (calm pond swimming + 4 babies following Mother Duck + sunset walk into house!)
+      if (ducksShouldRest) {
+        for (const d of allDucks) {
+          if (d.insideHouse) continue;
+          d.update(dt);
+          if (moveDuckToward(d, duckDoorPos, 1.05, dt)) {
+            d.insideHouse = true;
+            d.root.visible = false;
+          }
+        }
+      } else {
+        // Mother Duck swims calmly around the pond
+        motherDuck.update(dt);
+        if (moveDuckToward(motherDuck, motherDuck.swimTarget, 0.72, dt)) {
+          motherDuck.swimTarget = randomPondPoint();
+        }
+        // 4 Baby Ducklings follow Mother Duck in a calm single-file parade!
+        let leader = motherDuck;
+        for (const b of followerBabies) {
+          b.update(dt);
+          const dx = leader.pos.x - b.pos.x;
+          const dz = leader.pos.z - b.pos.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.56) {
+            const followTarget = new THREE.Vector3(
+              leader.pos.x - (dx / dist) * 0.52,
+              0,
+              leader.pos.z - (dz / dist) * 0.52
+            );
+            moveDuckToward(b, followTarget, 0.78, dt);
+          }
+          leader = b;
+        }
+        // Other 3 adult ducks & 2 ducklings roam calmly around the pond
+        for (const d of freeDucks) {
+          d.update(dt);
+          if (moveDuckToward(d, d.swimTarget, 0.65, dt)) {
+            d.swimTarget = randomPondPoint();
+          }
+        }
+      }
     }
   };
 }
@@ -963,6 +1145,113 @@ export function buildCoopWorld() {
           if (b.root.position.z < -2.4 || b.root.position.z > 2.8) b.userData.dir.z *= -1;
           b.visual.rotation.y = Math.atan2(b.userData.dir.x, b.userData.dir.z);
         }
+      }
+    }
+  };
+}
+
+/**
+ * Cozy Lakeside Duck House Interior ("Casita de Patos"):
+ * During sunset & night, all 4 adult ducks + 6 baby ducklings sleep in their cozy woven nests!
+ */
+export function buildDuckHouseWorld() {
+  const root = new THREE.Group();
+  const colliders = [];
+  const triggers = [];
+  const interactables = [];
+  const nestDucks = [];
+  const raycastWalls = [];
+
+  const matFloor = makeWoodPlankMat(0x8a613b, 5, 5);
+  const matWall = makeWoodPlankMat(0xc49560, 4, 2);
+  const matWood = makeWoodPlankMat(0x694127, 2, 2);
+  const matStraw = makeHayMat(0xcca341, 2.5);
+  const matStrawHi = makeHayMat(0xdfbb5e, 2.0);
+  const matDoor = makeMat(0xc98a4b, 0.9);
+  const matGold = makeMat(0xe3b228, 0.3, 0.25);
+  const matWater = makeWaterShaderMat();
+
+  const l = new THREE.PointLight(0xffdc9e, 1.8, 14);
+  l.position.set(0, 2.8, -0.5);
+  root.add(l);
+
+  addBox(root, [10, 0.4, 9], [0, -0.2, 0], matFloor);
+  raycastWalls.push(addBox(root, [10.4, 3.0, 0.35], [0, 1.5, -4.5], matWall));
+  raycastWalls.push(addBox(root, [0.35, 3.0, 9.2], [-5.0, 1.5, 0], matWall));
+  raycastWalls.push(addBox(root, [0.35, 3.0, 9.2], [5.0, 1.5, 0], matWall));
+
+  // Cozy indoor water drinking basin
+  addBox(root, [1.8, 0.38, 0.9], [3.1, 0.19, 1.6], matWood);
+  addBox(root, [1.55, 0.08, 0.68], [3.1, 0.36, 1.6], matWater);
+  addCollider(colliders, 3.1, 1.6, 1.9, 1.0);
+
+  // 6 Woven Straw Nests along the back & left wall for the 4 adult ducks + 6 baby ducklings
+  const nestCoords = [
+    [-3.4, -3.4], [-1.4, -3.4], [0.6, -3.4], [2.6, -3.4],
+    [-3.8, -1.0], [-3.8, 1.2]
+  ];
+  nestCoords.forEach(([nx, nz], idx) => {
+    addBox(root, [1.35, 0.26, 1.15], [nx, 0.13, nz], matWood);
+    addCylinder(root, 0.48, 0.52, 0.08, [nx, 0.28, nz], matStraw);
+    addTorus(root, 0.32, 0.50, [nx, 0.33, nz], matStrawHi, [0, 0, 0]);
+    addCollider(colliders, nx, nz, 1.4, 1.2);
+
+    if (idx < 4) {
+      const adult = createDuck(idx, {
+        pos: [nx, 0.30, nz],
+        isSitting: true,
+        name: idx === 0 ? 'Mamá Pata' : (idx === 1 ? 'Pato Verde' : 'Patito Grande'),
+      });
+      adult.setSleeping(true);
+      root.add(adult.root);
+      nestDucks.push(adult);
+      interactables.push(adult);
+      // Put 1 baby duckling snuggled next to Mother Duck & nest #1
+      if (idx === 0 || idx === 1) {
+        const b = createDuckling({ pos: [nx + 0.22, 0.31, nz + 0.16], isSitting: true });
+        b.setSleeping(true);
+        root.add(b.root);
+        nestDucks.push(b);
+        interactables.push(b);
+      }
+    } else {
+      // 2 cozy baby ducklings snuggled together in each side nest (4 more = 6 total!)
+      const b1 = createDuckling({ pos: [nx - 0.16, 0.31, nz + 0.06], isSitting: true });
+      const b2 = createDuckling({ pos: [nx + 0.16, 0.31, nz - 0.06], isSitting: true });
+      b1.setSleeping(true);
+      b2.setSleeping(true);
+      root.add(b1.root, b2.root);
+      nestDucks.push(b1, b2);
+      interactables.push(b1, b2);
+    }
+  });
+
+  addExitDoor(root, [0, 0, 3.8], matWood, matDoor, matGold);
+  addTrigger(triggers, 0, 3.8, 1.35, 'Salir a la Pradera', {
+    type: 'zone', target: 'exterior', spawn: [-13.4, 0, 7.6]
+  });
+
+  return {
+    name: 'duck_house',
+    root,
+    colliders,
+    triggers,
+    interactables,
+    raycastWalls,
+    bounds: { minX: -4.4, maxX: 4.4, minZ: -3.8, maxZ: 3.9 },
+    cameraMode: 'interior',
+    setTimeState(state) {
+      const inside = (state === 'sunset' || state === 'night');
+      for (const d of nestDucks) {
+        d.root.visible = inside;
+        d.setSleeping(true);
+      }
+    },
+    setNightState() {},
+    update(dt, time) {
+      matWater.uniforms.uTime.value = time;
+      for (const d of nestDucks) {
+        if (d.root.visible) d.update(dt);
       }
     }
   };
