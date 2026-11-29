@@ -7,6 +7,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Ovejitas" />
   <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#3a94e8" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icon-192.png" />
+  <link rel="icon" type="image/png" href="./icon-192.png" />
   <link rel="manifest" href="./manifest.json" />
   <title>Pradera de Ovejitas (Three.js)</title>
   <style>
@@ -22,13 +25,20 @@
   <script type="importmap">
   {
     "imports": {
-      "three": "https://unpkg.com/three@0.170.0/build/three.module.js"
+      "three": "./lib/three.module.js"
     }
   }
   </script>
 </head>
 <body>
   <canvas id="game-canvas"></canvas>
-  <script type="module" src="./src/main.js?v=19"></script>
+  <script type="module" src="./src/main.js?v=20"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+      });
+    }
+  </script>
 </body>
 </html>
