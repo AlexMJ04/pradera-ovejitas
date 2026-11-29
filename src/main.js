@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { createSkyDome } from './meshHelpers.js?v=18';
-import { createFarmerPlayer, getBoyPoeticDialogue } from './models.js?v=18';
+import { createSkyDome } from './meshHelpers.js?v=19';
+import { createFarmerPlayer, getBoyPoeticDialogue } from './models.js?v=19';
 import {
   buildExteriorWorld, buildHouseF1World, buildHouseF2World,
   buildBarnWorld, buildCoopWorld, buildDuckHouseWorld
-} from './worlds.js?v=18';
-import { createUI } from './ui.js?v=18';
-import { createMinigameManager } from './minigames.js?v=18';
+} from './worlds.js?v=19';
+import { createUI } from './ui.js?v=19';
+import { createMinigameManager } from './minigames.js?v=19';
 
 // --- AUDIO MANAGER (Gesture-safe) ---
 function createAudioManager() {

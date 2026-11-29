@@ -46,8 +46,8 @@ const INSTRUCTIONS = {
     body: '¡Lanza semillitas al agua del laguito para alimentar a los patitos!\nHaz clic (PC) o toca (Teléfono) sobre el agua limpia cerca de los patos para que naden a comerlas.\nEvita los nenúfares porque las semillitas rebotan sobre ellos.',
   },
   duck_rescue: {
-    title: 'Rescate de Patitos Bebé',
-    body: '¡5 patitos bebé se perdieron entre los nenúfares del laguito!\nControla a Mamá Pata, acércate a cada patito para que te siga en filita india y llévalos a salvo hasta el muelle dorado.\n\nPC: WASD / Flechas   |   Teléfono/Web: Joystick táctil',
+    title: 'Rescate de Patitos Bebé (45s)',
+    body: '¡Rescata la mayor cantidad de patitos bebé en 45 segundos!\nControla a Mamá Pata, reúne los 5 patitos en filita india y llévalos al muelle dorado.\nCada vez que entregues un grupo, aparecerán 5 nuevos patitos al azar en el lago.\n\nPC: WASD / Flechas   |   Teléfono/Web: Joystick táctil',
   },
 };
 
@@ -699,7 +699,7 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
       customCamera: true,
       skyColor: 0x241c16,
       onJumpKey() { stagePlayer.jump(); },
-      onActionKey() {},
+      onActionKey() { },
       update(dt, _t, moveDir) {
         timeLeft -= dt;
         if (timeLeft <= 0) { exitMinigame(`¡Tiempo! Apilaste ${collected} huevitos en la cestita.`); return; }
@@ -934,7 +934,7 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
         const waitingNote = notes.some((n) => !n.hit && n.y >= hitY - 1);
         if (songEl) {
           if (waitingNote && !songEl.paused) songEl.pause();
-          else if (!waitingNote && songEl.paused && !songEl.ended) songEl.play().catch(() => {});
+          else if (!waitingNote && songEl.paused && !songEl.ended) songEl.play().catch(() => { });
         }
 
         if (!waitingNote) {
@@ -1922,13 +1922,13 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
   }
 
   // =========================================================================
-  // 10. RESCATE DE PATITOS BEBÉ (Control Mamá Pata, gather 5 lost ducklings to the dock!)
+  // 10. RESCATE DE PATITOS BEBÉ (45s: Control Mamá Pata, infinite random 5-duckling waves!)
   // =========================================================================
   function startDuckRescue() {
     audio.playBGM('bgm_principal.mp3');
     ui.setControlsVisible(true);
 
-    const { matWater, clampToPond, dockPos, lilyPadList } = buildOrganicPondStage({
+    const { matWater, isInsidePond, clampToPond, dockPos, lilyPadList } = buildOrganicPondStage({
       pondRx: 6.4,
       pondRz: 4.5,
       dockAngle: 0.52,
@@ -1959,26 +1959,47 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
     const trail = [];
     for (let i = 0; i < 160; i++) trail.push(mamaPos.clone());
 
-    // 5 lost baby ducklings hidden around the pond among lily pads
-    const lostCoords = [
-      [-4.6, -1.6],
-      [-2.1, -3.2],
-      [1.2, -3.0],
-      [-4.2, 2.2],
-      [-0.4, 2.5],
-    ];
-    const ducklings = lostCoords.map(([bx, bz]) => {
-      const b = createDuckling({ pos: [bx, 0.04, bz], isSitting: false });
-      stageGroup.add(b.root);
-      const halo = addTorus(stageGroup, 0.26, 0.33, [bx, 0.07, bz], matBeacon, [0, 0, 0]);
-      return { duck: b, halo, rescued: false, hop: 0 };
-    });
-
+    const ducklings = [];
     const rescuedOrder = [];
-    let finished = false;
+    let totalRescued = 0;
+    let timeLeft = 45;
+    let bannerTimer = 0;
 
-    ui.showMinigameHUD('Rescate de Patitos Bebé', 'Patitos rescatados: 0 / 5', () => {
-      exitMinigame(`Rescataste ${rescuedOrder.length} de 5 patitos bebé.`);
+    function spawnDucklingWave(count = 5) {
+      for (const old of ducklings) {
+        stageGroup.remove(old.duck.root);
+        stageGroup.remove(old.halo);
+      }
+      ducklings.length = 0;
+      rescuedOrder.length = 0;
+
+      const placed = [];
+      for (let i = 0; i < count; i++) {
+        let bx = -2.0 + (i - 2) * 1.1;
+        let bz = -1.5 + (i % 2) * 2.2;
+        for (let attempt = 0; attempt < 50; attempt++) {
+          const tx = (Math.random() * 2 - 1) * 5.8;
+          const tz = (Math.random() * 2 - 1) * 4.0;
+          if (!isInsidePond(tx, tz, 0.85)) continue;
+          if (Math.hypot(tx - safeZonePos.x, tz - safeZonePos.z) < 2.3) continue;
+          if (Math.hypot(tx - mamaPos.x, tz - mamaPos.z) < 1.6) continue;
+          if (lilyPadList.some((lp) => Math.hypot(tx - lp.x, tz - lp.z) < lp.r + 0.55)) continue;
+          if (placed.some(([px, pz]) => Math.hypot(tx - px, tz - pz) < 1.25)) continue;
+          bx = tx;
+          bz = tz;
+          break;
+        }
+        placed.push([bx, bz]);
+        const b = createDuckling({ pos: [bx, 0.04, bz], isSitting: false });
+        stageGroup.add(b.root);
+        const halo = addTorus(stageGroup, 0.26, 0.33, [bx, 0.07, bz], matBeacon, [0, 0, 0]);
+        ducklings.push({ duck: b, halo, rescued: false, hop: 0 });
+      }
+    }
+    spawnDucklingWave(5);
+
+    ui.showMinigameHUD('Rescate de Patitos Bebé (45s)', 'Tiempo: 45s | Rescatados: 0 | Fila: 0/5', () => {
+      exitMinigame(`Rescataste ${totalRescued} patitos bebé.`);
     });
 
     active = {
@@ -1987,6 +2008,12 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
       skyColor: 0x87ceeb,
       update(dt, time, moveDir) {
         matWater.uniforms.uTime.value = time;
+        timeLeft -= dt;
+        if (timeLeft <= 0) {
+          exitMinigame(`¡Tiempo! Rescataste ${totalRescued} patitos bebé en 45 segundos.`);
+          return;
+        }
+        if (bannerTimer > 0) bannerTimer -= dt;
 
         // Pulse safe zone ring
         const pulse = 1.0 + Math.sin(time * 4.0) * 0.06;
@@ -1994,8 +2021,8 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
 
         mama.update(dt);
 
-        if (!finished && moveDir && moveDir.lengthSq() > 0.001) {
-          const speed = 4.4;
+        if (moveDir && moveDir.lengthSq() > 0.001) {
+          const speed = 4.5;
           const prevX = mamaPos.x;
           const prevZ = mamaPos.z;
           mamaPos.x += moveDir.x * speed * dt;
@@ -2065,24 +2092,21 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
           cur.y = 0.04 + Math.sin(time * 4.5 + idx) * 0.02 + Math.sin(item.hop * Math.PI) * 0.25;
         });
 
-        if (rescuedOrder.length === ducklings.length && !finished) {
+        // Deliver all 5 ducklings to the golden dock -> +5 score & respawn fresh random wave!
+        if (rescuedOrder.length === ducklings.length) {
           const distToDock = Math.hypot(mamaPos.x - safeZonePos.x, mamaPos.z - safeZonePos.z);
           if (distToDock < 1.65) {
-            finished = true;
-            for (const item of rescuedOrder) item.hop = 1.0;
+            totalRescued += ducklings.length;
             audio.playSFX('sfx_duck.wav');
-            ui.updateMinigameSub('¡Rescate completo! ¡Todos los patitos están a salvo!');
-            setTimeout(() => {
-              if (active && active.id === 'duck_rescue') {
-                exitMinigame('¡Bravo! Mamá Pata reunió a los 5 patitos bebé y los llevó sanos y salvos al muelle.');
-              }
-            }, 1350);
-          } else {
-            ui.updateMinigameSub('¡Todos reunidos (5/5)! Llévalos al muelle dorado');
+            bannerTimer = 1.6;
+            spawnDucklingWave(5);
           }
-        } else if (!finished) {
-          ui.updateMinigameSub(`Patitos rescatados: ${rescuedOrder.length} / 5`);
         }
+
+        const extra = bannerTimer > 0
+          ? ' | ¡+5 rescatados! ¡Nuevos patitos!'
+          : (rescuedOrder.length === ducklings.length ? ' | ¡Llévalos al muelle dorado!' : '');
+        ui.updateMinigameSub(`Tiempo: ${Math.ceil(timeLeft)}s | Rescatados: ${totalRescued} | Fila: ${rescuedOrder.length}/5${extra}`);
 
         camera.position.set(mamaPos.x * 0.45 + 0.5, 7.6, mamaPos.z * 0.45 + 8.6);
         camera.lookAt(mamaPos.x * 0.5, 0.2, mamaPos.z * 0.5 - 0.3);
