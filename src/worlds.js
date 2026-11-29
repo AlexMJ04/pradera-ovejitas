@@ -55,9 +55,9 @@ export function buildExteriorWorld() {
   const matDirt = makeMat(0x9e7750, 0.95);
   const matStone = makeMat(0x868c91, 0.86);
 
-  // Huge continuous outer meadow + inner farm meadow (exact Y layering)
+  // Huge continuous outer meadow + expanded inner farm meadow (44 x 44)
   addBox(root, [180, 0.6, 180], [0, -0.32, 0], matGrassOuter);
-  addBox(root, [36, 0.5, 36], [0, -0.25, 0], matGrassMain);
+  addBox(root, [44, 0.5, 44], [0, -0.25, 0], matGrassMain);
 
   for (const pos of [[-12.5, 0.004, 11.5], [12.5, 0.004, 11.5], [-12.5, 0.004, -1.5], [12.5, 0.004, -1.0], [0, 0.004, -12.5]]) {
     addCylinder(root, 2.2, 2.4, 0.008, pos, matGrassPatch, [0, 0, 0], 20);
@@ -79,10 +79,10 @@ export function buildExteriorWorld() {
     addCylinder(root, 0.34, 0.38, 0.012, [sx, 0.03, sz], matStone, [0, 0, 0], 8);
   }
 
-  // Perimeter fence at half_extent = 17.5 with stone corner pillars
+  // Expanded perimeter fence at half_extent = 21.5 with stone corner pillars
   const fenceWood = makeMat(0x784b2a, 0.88);
   const fenceDark = makeMat(0x57341c, 0.9);
-  const halfExt = 17.5;
+  const halfExt = 21.5;
   addFenceSegment(root, colliders, [0, 0, -halfExt], halfExt * 2, 0, fenceWood, fenceDark);
   addFenceSegment(root, colliders, [0, 0, halfExt], halfExt * 2, 0, fenceWood, fenceDark);
   addFenceSegment(root, colliders, [-halfExt, 0, 0], halfExt * 2, 90, fenceWood, fenceDark);
@@ -348,7 +348,7 @@ export function buildExteriorWorld() {
     addCollider(colliders, bx + 0.15, bz + 0.1, 1.1, 1.0);
   }
 
-  const breeze = addBreezeGrass(root, 260, 16.0);
+  const breeze = addBreezeGrass(root, 300, 19.5);
   const fireflyMat = makeEmissiveMat(0xd8ff6b, 0xc8ff4a, 2.0);
   for (let i = 0; i < 26; i++) {
     const ff = addSphere(root, 0.055, [(Math.random() - 0.5) * 30, 0.6 + Math.random() * 1.6, (Math.random() - 0.5) * 30], fireflyMat, [1, 1, 1], 6, 8);
@@ -370,7 +370,7 @@ export function buildExteriorWorld() {
   }
 
   // --- 9. 10 EXTERIOR SHEEP (exact Godot spawn coords!) ---
-  const sheepBounds = { minX: -16.2, maxX: 16.2, minZ: -16.2, maxZ: 16.2 };
+  const sheepBounds = { minX: -20.0, maxX: 20.0, minZ: -20.0, maxZ: 20.0 };
   const corralBounds = { minX: -5.6, maxX: 5.6, minZ: 3.1, maxZ: 9.4 };
   const troughSpots = [new THREE.Vector3(3.8, 0, 4.5), new THREE.Vector3(3.5, 0, 8.1)];
   const pinkSpawns = [[-2.0, 5.5], [2.2, 6.8], [9.5, 2.5], [-10.5, 4.5], [3.5, -12.0]];
@@ -394,44 +394,86 @@ export function buildExteriorWorld() {
   root.add(boy.root);
   interactables.push(boy);
 
-  // --- 10. LAGUITO + CASITA DE PATOS + 4 PATOS GRANDES + 6 PATITOS BEBÉ ---
-  const pondCenter = new THREE.Vector3(-11.4, 0, 10.0);
-  const pondRx = 3.2;
-  const pondRz = 2.4;
+  // --- 10. LAGUITO ORGÁNICO AMPLIADO + CASITA DE PATOS SEPARADA + 4 PATOS GRANDES + 6 PATITOS BEBÉ ---
+  const pondCenter = new THREE.Vector3(-12.6, 0, 13.0);
+  const pondRx = 4.6;
+  const pondRz = 3.1;
   const pondGroup = new THREE.Group();
   pondGroup.position.copy(pondCenter);
   root.add(pondGroup);
 
-  // Muddy bank rim + GLSL animated water surface
+  // Organic deformed pond contour (NOT a perfect circle/oval!)
+  function pondRadiusAt(angle, scale = 1.0) {
+    const deform = 1.0 + 0.16 * Math.sin(angle * 2.0 + 0.4) + 0.11 * Math.cos(angle * 3.0 - 0.6) - 0.07 * Math.sin(angle * 5.0);
+    return {
+      x: Math.cos(angle) * pondRx * deform * scale,
+      z: Math.sin(angle) * pondRz * deform * scale,
+    };
+  }
+  function makeOrganicShape(scale = 1.0, segs = 40) {
+    const sh = new THREE.Shape();
+    for (let i = 0; i <= segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const pt = pondRadiusAt(a, scale);
+      if (i === 0) sh.moveTo(pt.x, -pt.z);
+      else sh.lineTo(pt.x, -pt.z);
+    }
+    return sh;
+  }
+
   const matBank = makeMat(0x6e5438, 0.92);
   const matLily = makeMat(0x4ba346, 0.78);
   const matLotus = makeMat(0xf49cb4, 0.65);
   const matReed = makeMat(0x4b7d38, 0.85);
   const matCattail = makeMat(0x5c3a21, 0.85);
-  const bankMesh = addCylinder(pondGroup, 1.0, 1.05, 0.06, [0, 0.01, 0], matBank, [0, 0, 0], 24);
-  bankMesh.scale.set(pondRx + 0.45, 1, pondRz + 0.45);
-  const pondWater = addCylinder(pondGroup, 1.0, 1.0, 0.07, [0, 0.025, 0], matWater, [0, 0, 0], 24);
-  pondWater.scale.set(pondRx, 1, pondRz);
-  // Decorative shoreline rocks, reeds & lily pads
-  for (let i = 0; i < 14; i++) {
-    const a = (i / 14) * Math.PI * 2;
-    const rx = Math.cos(a) * (pondRx + 0.25);
-    const rz = Math.sin(a) * (pondRz + 0.25);
-    addSphere(pondGroup, 0.22 + (i % 3) * 0.08, [rx, 0.08, rz], matStone, [1.2, 0.65, 1.0], 8, 6);
+
+  const bankGeo = new THREE.ShapeGeometry(makeOrganicShape(1.12, 42));
+  bankGeo.rotateX(-Math.PI / 2);
+  const bankMesh = new THREE.Mesh(bankGeo, matBank);
+  bankMesh.position.y = 0.015;
+  bankMesh.receiveShadow = true;
+  pondGroup.add(bankMesh);
+
+  const waterGeo = new THREE.ShapeGeometry(makeOrganicShape(1.0, 42));
+  waterGeo.rotateX(-Math.PI / 2);
+  // Normalize UVs to 0..1 for the GLSL water shader
+  const posAttr = waterGeo.attributes.position;
+  const uvArr = new Float32Array(posAttr.count * 2);
+  for (let i = 0; i < posAttr.count; i++) {
+    uvArr[i * 2] = (posAttr.getX(i) / (pondRx * 2.2)) + 0.5;
+    uvArr[i * 2 + 1] = (posAttr.getZ(i) / (pondRz * 2.2)) + 0.5;
+  }
+  waterGeo.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+  const pondWater = new THREE.Mesh(waterGeo, matWater);
+  pondWater.position.y = 0.032;
+  pondGroup.add(pondWater);
+
+  // Decorative shoreline rocks, reeds/cattails & floating lily pads
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2;
+    const pt = pondRadiusAt(a, 1.07);
+    addSphere(pondGroup, 0.22 + (i % 3) * 0.09, [pt.x, 0.08, pt.z], matStone, [1.25, 0.65, 1.05], 8, 6);
     if (i % 3 === 0) {
-      addCylinder(pondGroup, 0.025, 0.035, 0.85, [rx * 1.06, 0.42, rz * 1.06], matReed);
-      addCapsule(pondGroup, 0.045, 0.22, [rx * 1.06, 0.78, rz * 1.06], matCattail);
+      const rpt = pondRadiusAt(a, 1.14);
+      addCylinder(pondGroup, 0.025, 0.035, 0.9, [rpt.x, 0.44, rpt.z], matReed);
+      addCapsule(pondGroup, 0.045, 0.22, [rpt.x, 0.82, rpt.z], matCattail);
     }
   }
-  for (const [lx, lz, hasFlower] of [[-1.6, 0.8, true], [1.7, -0.7, true], [0.4, 1.3, false], [-1.1, -1.2, false]]) {
-    addCylinder(pondGroup, 0.34, 0.34, 0.02, [lx, 0.065, lz], matLily, [0, 0, 0], 14);
-    if (hasFlower) addSphere(pondGroup, 0.11, [lx, 0.12, lz], matLotus, [1.1, 0.7, 1.1], 8, 6);
+  for (const [lx, lz, hasFlower] of [[-2.2, 1.0, true], [2.4, -0.9, true], [0.5, 1.7, false], [-1.5, -1.5, false], [2.1, 1.1, true]]) {
+    addCylinder(pondGroup, 0.36, 0.36, 0.02, [lx, 0.052, lz], matLily, [0, 0, 0], 14);
+    if (hasFlower) addSphere(pondGroup, 0.11, [lx, 0.11, lz], matLotus, [1.1, 0.7, 1.1], 8, 6);
   }
-  addCollider(colliders, pondCenter.x, pondCenter.z, pondRx * 1.65, pondRz * 1.65);
+  // Small wooden dock & two minigame signs on the pond shore
+  addBox(pondGroup, [1.4, 0.14, 1.6], [3.6, 0.08, -1.6], matCoopTrim, [0, -25, 0]);
+  addCylinder(pondGroup, 0.07, 0.07, 0.95, [4.1, 0.47, -2.2], fenceDark);
+  addBox(pondGroup, [0.75, 0.45, 0.09], [4.1, 0.85, -2.2], fenceWood, [0, -25, 0]);
+  addCollider(colliders, pondCenter.x, pondCenter.z, pondRx * 1.75, pondRz * 1.72);
+  addTrigger(triggers, pondCenter.x + 4.3, pondCenter.z - 2.1, 2.2, 'Lanzar Semillitas a los Patitos', { type: 'minigame', id: 'duck_seeds' });
+  addTrigger(triggers, pondCenter.x + 0.5, pondCenter.z - 3.9, 2.1, 'Rescate de Patitos Bebé', { type: 'minigame', id: 'duck_rescue' });
 
-  // Casita de Patos right beside the pond at (-14.4, 0, 5.8)
-  const duckHousePos = new THREE.Vector3(-14.4, 0, 5.8);
-  const duckDoorPos = new THREE.Vector3(-13.8, 0, 7.1);
+  // Casita de Patos cleanly separated from the pond at (-17.8, 0, 5.2)
+  const duckHousePos = new THREE.Vector3(-17.8, 0, 5.2);
+  const duckDoorPos = new THREE.Vector3(-17.2, 0, 6.6);
   const duckHouse = new THREE.Group();
   duckHouse.position.copy(duckHousePos);
   root.add(duckHouse);
@@ -440,12 +482,11 @@ export function buildExteriorWorld() {
   const dhBody = addBox(duckHouse, [3.0, 1.85, 2.5], [0, 0.92, 0], matDuckWall);
   raycastWalls.push(dhBody);
   addPrism(duckHouse, [3.5, 1.2, 3.0], [0, 2.45, 0], matDuckRoof);
-  // Warm arched doorway + wooden ramp toward the pond
   addBox(duckHouse, [0.95, 1.25, 0.14], [0.4, 0.62, 1.26], makeMat(0x3a2415, 0.9));
   addBox(duckHouse, [1.12, 0.12, 0.16], [0.4, 1.28, 1.26], matCoopTrim);
   addBox(duckHouse, [0.92, 0.08, 0.95], [0.4, 0.08, 1.72], matCoopTrim, [14, 0, 0]);
   addCollider(colliders, duckHousePos.x, duckHousePos.z, 3.2, 2.7);
-  addTrigger(triggers, duckDoorPos.x, duckDoorPos.z + 0.5, 1.55, 'Entrar a la Casita de Patos', {
+  addTrigger(triggers, duckDoorPos.x, duckDoorPos.z + 0.5, 1.6, 'Entrar a la Casita de Patos', {
     type: 'zone', target: 'duck_house', spawn: [0, 0, 3.0]
   });
 
@@ -453,12 +494,9 @@ export function buildExteriorWorld() {
   const allDucks = [];
   function randomPondPoint() {
     const a = Math.random() * Math.PI * 2;
-    const r = 0.25 + Math.random() * 0.58;
-    return new THREE.Vector3(
-      pondCenter.x + Math.cos(a) * pondRx * r,
-      0,
-      pondCenter.z + Math.sin(a) * pondRz * r
-    );
+    const r = 0.22 + Math.random() * 0.58;
+    const pt = pondRadiusAt(a, r);
+    return new THREE.Vector3(pondCenter.x + pt.x, 0, pondCenter.z + pt.z);
   }
 
   const motherDuck = createDuck(0, { pos: [pondCenter.x, 0.04, pondCenter.z], name: 'Mamá Pata' });
@@ -526,7 +564,7 @@ export function buildExteriorWorld() {
     triggers,
     interactables,
     raycastWalls,
-    bounds: { minX: -16.5, maxX: 16.5, minZ: -16.5, maxZ: 16.5 },
+    bounds: { minX: -20.4, maxX: 20.4, minZ: -20.4, maxZ: 20.4 },
     cameraMode: 'exterior',
     sheepList,
     corralGate,
@@ -775,7 +813,7 @@ export function buildHouseF1World() {
     bounds: { minX: -6.3, maxX: 6.3, minZ: -4.8, maxZ: 4.9 },
     cameraMode: 'interior',
     boy,
-    setNightState() {},
+    setNightState() { },
     update(dt) { boy.update(dt); }
   };
 }
@@ -883,7 +921,7 @@ export function buildHouseF2World() {
     bounds: { minX: -5.4, maxX: 5.4, minZ: -4.3, maxZ: 4.4 },
     cameraMode: 'interior',
     boy,
-    setNightState() {},
+    setNightState() { },
     update(dt) { boy.update(dt); }
   };
 }
@@ -1044,53 +1082,55 @@ export function buildCoopWorld() {
   raycastWalls.push(addBox(root, [0.35, 3.2, 10.2], [-6.0, 1.6, 0], matWall));
   raycastWalls.push(addBox(root, [0.35, 3.2, 10.2], [6.0, 1.6, 0], matWall));
 
-  const nestPos = [[-4.2, -4.1], [-2.4, -4.1], [-0.6, -4.1], [1.2, -4.1], [3.0, -4.1], [-5.1, -1.5], [-5.1, 0.6]];
-  nestPos.forEach(([nx, nz], i) => {
-    addBox(root, [1.25, 0.34, 1.05], [nx, 0.17, nz], matWood);
-    addCylinder(root, 0.44, 0.48, 0.08, [nx, 0.35, nz], matStraw);
-    addTorus(root, 0.28, 0.46, [nx, 0.40, nz], matStrawHi, [90, 0, 0]);
-    addCollider(colliders, nx, nz, 1.3, 1.1);
-    if (i % 2 === 0) {
-      addSphere(root, 0.08, [nx + 0.16, 0.42, nz + 0.12], matEgg, [0.85, 1.15, 0.85]);
-      addSphere(root, 0.075, [nx - 0.14, 0.42, nz + 0.14], matEgg, [0.85, 1.15, 0.85]);
-      const h = createHen(i % 3, true);
-      h.root.position.set(nx, 0.38, nz);
-      root.add(h.root);
-      birds.push(h);
-      interactables.push(h);
-    } else {
-      const c1 = createChick(false);
-      c1.root.position.set(nx - 0.12, 0.39, nz + 0.05);
-      root.add(c1.root);
-      birds.push(c1);
-      interactables.push(c1);
-      if (i === 1) {
-        const c2 = createChick(true);
-        c2.root.position.set(nx + 0.14, 0.39, nz - 0.05);
-        root.add(c2.root);
-        birds.push(c2);
-        interactables.push(c2);
-      }
-    }
-  });
+  const nestPos = [[-4.2, -4.1], [-2.1, -4.1], [0.0, -4.1], [2.1, -4.1], [-5.1, -1.2]];
+  const dayHenSpots = [[-2.0, 0.8], [2.4, 1.1], [3.2, -1.6]];
+  let freeHenIdx = 0;
 
-  for (const hInfo of [{ p: [-2.2, 0.8], c: 0 }, { p: [2.4, 1.2], c: 1 }, { p: [0.4, -1.4], c: 2 }, { p: [3.6, -1.2], c: 0 }]) {
-    const h = createHen(hInfo.c, false);
-    h.root.position.set(hInfo.p[0], 0, hInfo.p[1]);
-    h.userData = { dir: new THREE.Vector3(Math.cos(hInfo.c), 0, Math.sin(hInfo.c)), timer: 2.2 };
+  nestPos.forEach(([nx, nz], i) => {
+    addBox(root, [1.32, 0.34, 1.12], [nx, 0.17, nz], matWood);
+    addCylinder(root, 0.46, 0.50, 0.08, [nx, 0.35, nz], matStraw);
+    addTorus(root, 0.30, 0.48, [nx, 0.40, nz], matStrawHi, [0, 0, 0]);
+    addCollider(colliders, nx, nz, 1.38, 1.18);
+
+    const isBrooding = i < 2;
+    if (isBrooding) {
+      addSphere(root, 0.08, [nx + 0.16, 0.42, nz + 0.14], matEgg, [0.85, 1.15, 0.85]);
+      addSphere(root, 0.075, [nx - 0.14, 0.42, nz + 0.16], matEgg, [0.85, 1.15, 0.85]);
+    }
+
+    // 1 hen per nest (5 hens total: 2 brooding in nests by day, 3 wandering; all 5 sleep in nests at night)
+    const h = createHen(i % 3, isBrooding);
+    h.nestPos = [nx, 0.38, nz - 0.04];
+    h.alwaysInNest = isBrooding;
+    if (isBrooding) {
+      h.dayPos = [...h.nestPos];
+      h.root.position.set(...h.nestPos);
+    } else {
+      const spot = dayHenSpots[freeHenIdx++];
+      h.dayPos = [spot[0], 0, spot[1]];
+      h.root.position.set(...h.dayPos);
+      h.userData = { dir: new THREE.Vector3(Math.cos(i * 1.4), 0, Math.sin(i * 1.4)), timer: 2.0 + i * 0.3 };
+    }
     root.add(h.root);
     birds.push(h);
     interactables.push(h);
-  }
 
-  for (let i = 0; i < 13; i++) {
-    const ch = createChick(i >= 10);
-    ch.root.position.set((Math.random() - 0.5) * 8, 0, (Math.random() - 0.5) * 5);
-    ch.userData = { dir: new THREE.Vector3(Math.cos(i), 0, Math.sin(i)), timer: 1.8 };
-    root.add(ch.root);
-    birds.push(ch);
-    interactables.push(ch);
-  }
+    // Exactly 2 chicks per nest with random color combo (yellow/yellow, black/black, yellow/black, or black/yellow)
+    for (let cIdx = 0; cIdx < 2; cIdx++) {
+      const isBlack = Math.random() < 0.5;
+      const ch = createChick(isBlack);
+      const offsetX = cIdx === 0 ? -0.24 : 0.24;
+      const offsetZ = cIdx === 0 ? 0.16 : 0.14;
+      ch.nestPos = [nx + offsetX, 0.39, nz + offsetZ];
+      ch.alwaysInNest = false;
+      ch.dayPos = [(Math.random() - 0.5) * 7.2, 0, -1.6 + Math.random() * 4.0];
+      ch.root.position.set(...ch.dayPos);
+      ch.userData = { dir: new THREE.Vector3(Math.cos(i * 2 + cIdx), 0, Math.sin(i * 2 + cIdx)), timer: 1.5 + Math.random() * 1.8 };
+      root.add(ch.root);
+      birds.push(ch);
+      interactables.push(ch);
+    }
+  });
 
   // Visible Woven Basket ("cestita") in the coop to trigger Recoger Huevitos!
   const eggBasket = new THREE.Group();
@@ -1126,7 +1166,15 @@ export function buildCoopWorld() {
     cameraMode: 'interior',
     boy,
     setNightState(isNight) {
-      for (const b of birds) b.setSleeping(isNight);
+      for (const b of birds) {
+        b.setSleeping(isNight);
+        if (isNight && b.nestPos) {
+          b.root.position.set(b.nestPos[0], b.nestPos[1], b.nestPos[2]);
+          b.visual.rotation.y = 0;
+        } else if (!isNight && !b.alwaysInNest && b.dayPos) {
+          b.root.position.set(b.dayPos[0], b.dayPos[1], b.dayPos[2]);
+        }
+      }
     },
     update(dt) {
       boy.update(dt);
@@ -1228,7 +1276,7 @@ export function buildDuckHouseWorld() {
 
   addExitDoor(root, [0, 0, 3.8], matWood, matDoor, matGold);
   addTrigger(triggers, 0, 3.8, 1.35, 'Salir a la Pradera', {
-    type: 'zone', target: 'exterior', spawn: [-13.4, 0, 7.6]
+    type: 'zone', target: 'exterior', spawn: [-16.4, 0, 7.4]
   });
 
   return {
@@ -1247,7 +1295,7 @@ export function buildDuckHouseWorld() {
         d.setSleeping(true);
       }
     },
-    setNightState() {},
+    setNightState() { },
     update(dt, time) {
       matWater.uniforms.uTime.value = time;
       for (const d of nestDucks) {

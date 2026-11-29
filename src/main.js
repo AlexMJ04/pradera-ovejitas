@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { createSkyDome } from './meshHelpers.js?v=17';
-import { createFarmerPlayer, getBoyPoeticDialogue } from './models.js?v=17';
+import { createSkyDome } from './meshHelpers.js?v=18';
+import { createFarmerPlayer, getBoyPoeticDialogue } from './models.js?v=18';
 import {
   buildExteriorWorld, buildHouseF1World, buildHouseF2World,
   buildBarnWorld, buildCoopWorld, buildDuckHouseWorld
-} from './worlds.js?v=17';
-import { createUI } from './ui.js?v=17';
-import { createMinigameManager } from './minigames.js?v=17';
+} from './worlds.js?v=18';
+import { createUI } from './ui.js?v=18';
+import { createMinigameManager } from './minigames.js?v=18';
 
 // --- AUDIO MANAGER (Gesture-safe) ---
 function createAudioManager() {
@@ -508,7 +508,7 @@ function applyDayNight(forceSync = false) {
       scene.background = new THREE.Color(minigames.getSkyColor());
     } else {
       // ALL other minigames are ALWAYS bright daytime regardless of main-world clock!
-      const isOutdoorMG = (mgId === 'sheep_herd' || mgId === 'garden_harvest');
+      const isOutdoorMG = (mgId === 'sheep_herd' || mgId === 'garden_harvest' || mgId === 'duck_seeds' || mgId === 'duck_rescue');
       skyDome.dome.visible = isOutdoorMG;
       scene.fog.density = isOutdoorMG ? 0.006 : 0;
       sunLight.color.setHex(0xfff1d6);

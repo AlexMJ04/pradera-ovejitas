@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import {
-  makeMat, makeEmissiveMat, makeWoodPlankMat, makeHayMat,
+  makeMat, makeEmissiveMat, makeWoodPlankMat, makeHayMat, makeWaterShaderMat,
   addSphere, addBox, addCylinder, addCapsule, addTorus, addPrism, addHayBale, addCollider, addBreezeGrass
 } from './meshHelpers.js';
 import {
   SHEEP_STYLES, ANIMAL_TYPES,
-  createSheep, createFarmAnimal, createHen, createChick, createFarmerPlayer
+  createSheep, createFarmAnimal, createHen, createChick, createFarmerPlayer, createDuck, createDuckling
 } from './models.js';
 
 const INSTRUCTIONS = {
@@ -19,7 +19,7 @@ const INSTRUCTIONS = {
   },
   garden_harvest: {
     title: 'Huertito y Cestita (45s)',
-    body: 'Haz clic (PC) o toca (Teléfono) sobre cada zanahoria o lechuguita para recogerla.\nLuego acércate a la cestita y presiona Enter / Accionar para guardarla.',
+    body: 'Haz clic (PC) o toca (Teléfono) sobre cada zanahoria o lechuguita para recogerla, y llévala a la cestita con Enter / Accionar.\nAl terminar el lote brotarán nuevas verduritas al azar en el sembradío. ¡Cosecha la mayor cantidad posible!',
   },
   barn_feed: {
     title: 'Alimentar en el Establo (30s)',
@@ -40,6 +40,14 @@ const INSTRUCTIONS = {
   tv_space_invaders: {
     title: 'Space Invaders (TV)',
     body: '¡Defiende la pradera desde el televisor de la sala!\nMueve la nave con A/D, Flechas o el Joystick.\nDispara con el botón Accionar (o Enter / Espacio). ¡Derrota a todas las navecitas!',
+  },
+  duck_seeds: {
+    title: 'Semillitas para los Patitos (25s)',
+    body: '¡Lanza semillitas al agua del laguito para alimentar a los patitos!\nHaz clic (PC) o toca (Teléfono) sobre el agua limpia cerca de los patos para que naden a comerlas.\nEvita los nenúfares porque las semillitas rebotan sobre ellos.',
+  },
+  duck_rescue: {
+    title: 'Rescate de Patitos Bebé',
+    body: '¡5 patitos bebé se perdieron entre los nenúfares del laguito!\nControla a Mamá Pata, acércate a cada patito para que te siga en filita india y llévalos a salvo hasta el muelle dorado.\n\nPC: WASD / Flechas   |   Teléfono/Web: Joystick táctil',
   },
 };
 
@@ -111,6 +119,8 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
     else if (id === 'guitar_rhythm') startGuitarRhythm(opts);
     else if (id === 'kitchen_pancakes') startKitchenPancakes();
     else if (id === 'tv_space_invaders') startSpaceInvaders();
+    else if (id === 'duck_seeds') startDuckSeeds();
+    else if (id === 'duck_rescue') startDuckRescue();
   }
 
   // =========================================================================
@@ -408,13 +418,27 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
     const lettuceMat = makeMat(0x59a649, 0.82);
     const lettuceHi = makeMat(0x74c462, 0.82);
     const carrotMat = makeMat(0xde6b24, 0.8);
-    for (let r = 0; r < 2; r++) {
-      for (let c = 0; c < 5; c++) {
-        const vx = -3.8 + c * 1.3;
-        const vz = r === 0 ? -1.25 : 0.25;
+
+    function spawnVeggieBatch(count = 8) {
+      for (const old of veggies) stageGroup.remove(old.group);
+      veggies.length = 0;
+      const placed = [];
+      for (let i = 0; i < count; i++) {
+        let vx = -1.2, vz = -0.5;
+        for (let attempt = 0; attempt < 25; attempt++) {
+          const tx = -4.1 + Math.random() * 5.8; // inside soil bed [-4.7..2.3]
+          const tz = -2.9 + Math.random() * 4.8; // inside soil bed [-3.5..2.5]
+          if (placed.every(([px, pz]) => Math.hypot(px - tx, pz - tz) >= 0.88)) {
+            vx = tx;
+            vz = tz;
+            break;
+          }
+        }
+        placed.push([vx, vz]);
+        const isLettuce = Math.random() < 0.5;
         const g = new THREE.Group();
         g.position.set(vx, 0.2, vz);
-        if (r === 0) {
+        if (isLettuce) {
           addSphere(g, 0.24, [0, 0.12, 0], lettuceMat, [1.1, 0.85, 1.1]);
           addSphere(g, 0.17, [-0.12, 0.1, 0.08], lettuceHi);
           addSphere(g, 0.17, [0.12, 0.1, -0.06], lettuceHi);
@@ -426,6 +450,7 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
         veggies.push({ group: g, picked: false });
       }
     }
+    spawnVeggieBatch(8);
 
     const stagePlayer = createFarmerPlayer();
     stagePlayer.pos.set(1.5, 0, 3.2);
@@ -462,7 +487,9 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
           carrying = false;
           stagePlayer.setCarriedItem('');
           deposited++;
-          if (deposited >= veggies.length) exitMinigame(`¡Cosechaste las ${deposited} verduritas a tiempo!`);
+          if (veggies.every((v) => v.picked)) {
+            spawnVeggieBatch(8);
+          }
         } else if (!carrying) {
           for (const v of veggies) {
             if (!v.picked && stagePlayer.pos.distanceTo(v.group.position) < 2.2) {
@@ -1498,6 +1525,567 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
         for (const b of playerBullets) ctx.fillRect(b.x - 2, b.y - 8, 4, 12);
         ctx.fillStyle = '#ff5964';
         for (const eb of enemyBullets) ctx.fillRect(eb.x - 2, eb.y - 5, 4, 10);
+      }
+    };
+  }
+
+  // =========================================================================
+  // SHARED FULL-DETAIL ORGANIC POND STAGE FOR DUCK MINIGAMES
+  // =========================================================================
+  function buildOrganicPondStage({ pondRx, pondRz, lilySpecs, dockAngle = 0.42 }) {
+    const matGrass = makeMat(0x3f8235, 0.94);
+    const matBank = makeMat(0xc4a472, 0.95);
+    const matWater = makeWaterShaderMat();
+    const matWood = makeWoodPlankMat(0x7d512f, 2, 2);
+    const matRock = makeMat(0x7c8287, 0.9);
+    const matRockDark = makeMat(0x5e6469, 0.92);
+    const matReed = makeMat(0x4b8738, 0.85);
+    const matCattail = makeMat(0x633a1e, 0.92);
+    const matLily = makeMat(0x3a8f42, 0.78);
+    const matLotus = makeMat(0xf7a8c4, 0.6);
+    const matLotusCenter = makeMat(0xffdc5e, 0.5);
+    const matTrunk = makeMat(0x6e4729, 0.95);
+    const matFoliage = makeMat(0x36732d, 0.9);
+    const matFoliageHi = makeMat(0x498c39, 0.88);
+    const matCloud = makeEmissiveMat(0xffffff, 0xf2f9ff, 0.35);
+
+    // Meadow ground + breeze grass
+    addBox(stageGroup, [42, 0.4, 42], [0, -0.2, 0], matGrass);
+    addBreezeGrass(stageGroup, 200, 14.5);
+
+    // Sunny sky clouds
+    for (const [cx, cy, cz] of [[-12, 8.2, -19], [1, 8.8, -21], [13, 7.8, -18], [-16, 7.2, -10]]) {
+      addSphere(stageGroup, 2.0, [cx, cy, cz], matCloud, [1.5, 0.65, 1.0], 10, 8);
+      addSphere(stageGroup, 1.45, [cx + 1.9, cy - 0.2, cz + 0.3], matCloud, [1.3, 0.6, 1.0], 10, 8);
+    }
+
+    // Organic irregular pond radius function (non-circular, natural shoreline)
+    function pondRadiusAt(a) {
+      const wave = 1.0 + 0.14 * Math.sin(2 * a + 0.4) + 0.09 * Math.cos(3 * a - 0.7) + 0.05 * Math.sin(5 * a + 1.1);
+      return { rx: pondRx * wave, rz: pondRz * wave };
+    }
+
+    function isInsidePond(x, z, margin = 0.45) {
+      const a = Math.atan2(z, x);
+      const { rx, rz } = pondRadiusAt(a);
+      const ex = Math.max(0.5, rx - margin);
+      const ez = Math.max(0.5, rz - margin);
+      return (x * x) / (ex * ex) + (z * z) / (ez * ez) <= 1.0;
+    }
+
+    function clampToPond(pos, margin = 0.55) {
+      const a = Math.atan2(pos.z, pos.x);
+      const { rx, rz } = pondRadiusAt(a);
+      const ex = Math.max(0.5, rx - margin);
+      const ez = Math.max(0.5, rz - margin);
+      const d = Math.hypot(pos.x / ex, pos.z / ez);
+      if (d > 1.0) {
+        pos.x /= d;
+        pos.z /= d;
+      }
+    }
+
+    // Sandy/earthy organic bank & animated GLSL water surface
+    const bankShape = new THREE.Shape();
+    const waterShape = new THREE.Shape();
+    const segs = 48;
+    for (let i = 0; i <= segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const { rx, rz } = pondRadiusAt(a);
+      const wx = Math.cos(a) * rx;
+      const wz = Math.sin(a) * rz;
+      const bx = wx * 1.12;
+      const bz = wz * 1.12;
+      if (i === 0) {
+        bankShape.moveTo(bx, -bz);
+        waterShape.moveTo(wx, -wz);
+      } else {
+        bankShape.lineTo(bx, -bz);
+        waterShape.lineTo(wx, -wz);
+      }
+    }
+    const bankGeo = new THREE.ShapeGeometry(bankShape, 24);
+    bankGeo.rotateX(-Math.PI / 2);
+    const bankMesh = new THREE.Mesh(bankGeo, matBank);
+    bankMesh.position.y = 0.015;
+    bankMesh.receiveShadow = true;
+    stageGroup.add(bankMesh);
+
+    const waterGeo = new THREE.ShapeGeometry(waterShape, 24);
+    waterGeo.rotateX(-Math.PI / 2);
+    const posAttr = waterGeo.attributes.position;
+    const uvAttr = waterGeo.attributes.uv;
+    for (let i = 0; i < posAttr.count; i++) {
+      uvAttr.setXY(i, (posAttr.getX(i) / (pondRx * 2.4)) + 0.5, (posAttr.getZ(i) / (pondRz * 2.4)) + 0.5);
+    }
+    uvAttr.needsUpdate = true;
+    const waterMesh = new THREE.Mesh(waterGeo, matWater);
+    waterMesh.position.y = 0.045;
+    waterMesh.receiveShadow = true;
+    stageGroup.add(waterMesh);
+
+    // Shoreline rocks, reeds & cattails around the organic pond
+    for (let i = 0; i < 22; i++) {
+      const a = (i / 22) * Math.PI * 2 + 0.15;
+      if (Math.abs(Math.atan2(Math.sin(a - dockAngle), Math.cos(a - dockAngle))) < 0.35) continue;
+      const { rx, rz } = pondRadiusAt(a);
+      const sx = Math.cos(a) * rx * 1.07;
+      const sz = Math.sin(a) * rz * 1.07;
+      if (i % 2 === 0) {
+        addSphere(stageGroup, 0.24 + (i % 3) * 0.09, [sx, 0.09, sz], i % 4 === 0 ? matRock : matRockDark, [1.25, 0.58, 1.0], 8, 6);
+      } else {
+        for (let r = 0; r < 3; r++) {
+          const ox = (r - 1) * 0.16;
+          const oz = (r % 2 === 0 ? 0.12 : -0.10);
+          const h = 0.85 + (r % 2) * 0.28;
+          addCylinder(stageGroup, 0.03, 0.04, h, [sx + ox, h * 0.5, sz + oz], matReed, [0, 0, (r - 1) * 6], 6);
+          if (r === 1) addCapsule(stageGroup, 0.055, 0.16, [sx + ox, h + 0.06, sz + oz], matCattail);
+        }
+      }
+    }
+
+    // Surrounding scenic trees & bushes behind the pond
+    const treeCoords = [[-9.5, -6.5], [-4.5, -8.8], [3.5, -9.0], [9.8, -6.2], [-10.5, 1.5], [10.6, 0.5]];
+    for (const [tx, tz] of treeCoords) {
+      addCylinder(stageGroup, 0.24, 0.32, 2.0, [tx, 1.0, tz], matTrunk);
+      addSphere(stageGroup, 1.35, [tx, 2.55, tz], matFoliage, [1.05, 0.95, 1.05], 10, 8);
+      addSphere(stageGroup, 1.0, [tx + 0.65, 2.25, tz + 0.35], matFoliageHi, [1.0, 0.9, 1.0], 10, 8);
+    }
+
+    // Wooden dock ("muelle") at dockAngle
+    const { rx: drx, rz: drz } = pondRadiusAt(dockAngle);
+    const dockPos = new THREE.Vector3(Math.cos(dockAngle) * (drx * 0.92), 0, Math.sin(dockAngle) * (drz * 0.92));
+    const dockGroup = new THREE.Group();
+    dockGroup.position.copy(dockPos);
+    dockGroup.rotation.y = -dockAngle + Math.PI / 2;
+    stageGroup.add(dockGroup);
+    addBox(dockGroup, [2.1, 0.14, 1.65], [0, 0.22, 0.45], matWood);
+    for (const px of [-0.9, 0.9]) {
+      for (const pz of [-0.25, 1.15]) {
+        addCylinder(dockGroup, 0.09, 0.09, 0.68, [px, 0.34, pz], matWood);
+      }
+    }
+
+    // Lily pads & lotus flowers
+    const lilyPadList = [];
+    for (const lp of lilySpecs) {
+      const r = lp.r || 0.55;
+      addCylinder(stageGroup, r, r, 0.035, [lp.x, 0.062, lp.z], matLily, [0, 0, 0], 14);
+      if (lp.lotus) {
+        addSphere(stageGroup, 0.16, [lp.x, 0.14, lp.z], matLotus, [1.2, 0.65, 1.2], 8, 6);
+        addSphere(stageGroup, 0.08, [lp.x, 0.19, lp.z], matLotusCenter, [1.0, 0.8, 1.0], 8, 6);
+      }
+      lilyPadList.push({ x: lp.x, z: lp.z, r });
+    }
+
+    return { matWater, isInsidePond, clampToPond, dockPos, lilyPadList };
+  }
+
+  // =========================================================================
+  // 9. SEMILLITAS PARA LOS PATITOS (25s: Click/Tap water to toss seeds to ducks!)
+  // =========================================================================
+  function startDuckSeeds() {
+    audio.playBGM('bgm_principal.mp3');
+    ui.setControlsMode('none');
+
+    const { matWater, isInsidePond, clampToPond, dockPos, lilyPadList } = buildOrganicPondStage({
+      pondRx: 5.5,
+      pondRz: 3.7,
+      dockAngle: 1.15,
+      lilySpecs: [
+        { x: -3.2, z: -1.3, r: 0.64, lotus: true },
+        { x: -0.9, z: -2.0, r: 0.54, lotus: false },
+        { x: 2.8, z: -1.4, r: 0.62, lotus: true },
+        { x: -2.6, z: 1.5, r: 0.56, lotus: false },
+        { x: 0.6, z: 0.4, r: 0.52, lotus: false },
+      ]
+    });
+
+    // Farmer standing on the dock tossing seeds
+    const thrower = createFarmerPlayer();
+    thrower.pos.set(dockPos.x + 0.35, 0.28, dockPos.z + 0.55);
+    thrower.root.position.copy(thrower.pos);
+    thrower.root.rotation.y = Math.atan2(-thrower.pos.x, -thrower.pos.z);
+    stageGroup.add(thrower.root);
+
+    // 4 adult ducks + 4 baby ducklings swimming happily in the pond
+    const ducks = [];
+    const adultSpots = [[-2.0, -0.3], [1.8, -0.5], [-0.4, 1.6], [3.1, 0.8]];
+    adultSpots.forEach(([dx, dz], idx) => {
+      const d = createDuck(idx, { pos: [dx, 0.04, dz], isSitting: false });
+      d.swimSpeed = 2.0 + (idx % 2) * 0.35;
+      d.wanderDir = new THREE.Vector3(Math.cos(idx * 1.7), 0, Math.sin(idx * 1.7));
+      d.wanderTimer = 1.5 + idx * 0.4;
+      d.eatHop = 0;
+      stageGroup.add(d.root);
+      ducks.push(d);
+    });
+    const babySpots = [[-1.3, 0.5], [1.1, -1.3], [2.2, 1.5], [-3.4, 0.4]];
+    babySpots.forEach(([dx, dz], idx) => {
+      const b = createDuckling({ pos: [dx, 0.04, dz], isSitting: false });
+      b.swimSpeed = 2.25;
+      b.wanderDir = new THREE.Vector3(Math.cos(idx * 2.1 + 0.5), 0, Math.sin(idx * 2.1 + 0.5));
+      b.wanderTimer = 1.2 + idx * 0.35;
+      b.eatHop = 0;
+      stageGroup.add(b.root);
+      ducks.push(b);
+    });
+
+    const matSeed = makeMat(0xf2c95c, 0.6);
+    const matRipple = makeEmissiveMat(0xe8f9ff, 0xffffff, 0.55);
+    const waterPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.06);
+    const hitPt = new THREE.Vector3();
+
+    const flyingSeeds = [];
+    const floatingSeeds = [];
+    const ripples = [];
+
+    let score = 0;
+    let timeLeft = 25;
+    let statusMsg = '¡Toca el agua para lanzar semillitas!';
+    let statusTimer = 0;
+
+    function spawnRipple(x, z, maxScale = 1.5) {
+      const ring = addTorus(stageGroup, 0.08, 0.14, [x, 0.06, z], matRipple, [0, 0, 0]);
+      ripples.push({ mesh: ring, age: 0, life: 0.65, maxScale });
+    }
+
+    function tossSeedTo(tx, tz) {
+      const g = new THREE.Group();
+      addSphere(g, 0.085, [0, 0, 0], matSeed);
+      addSphere(g, 0.065, [0.1, 0.02, 0.06], matSeed);
+      addSphere(g, 0.065, [-0.09, 0.01, -0.05], matSeed);
+      const start = new THREE.Vector3(thrower.pos.x, thrower.pos.y + 1.05, thrower.pos.z);
+      g.position.copy(start);
+      stageGroup.add(g);
+      flyingSeeds.push({
+        group: g,
+        start,
+        target: new THREE.Vector3(tx, 0.07, tz),
+        t: 0,
+        dur: 0.42,
+      });
+    }
+
+    ui.showMinigameHUD('Semillitas para los Patitos (25s)', 'Tiempo: 25s | Patitos alimentados: 0', () => {
+      exitMinigame(`¡Alimentaste a los patitos ${score} veces!`);
+    });
+
+    active = {
+      id: 'duck_seeds',
+      customCamera: true,
+      skyColor: 0x87ceeb,
+      onPointerDown(ndcX, ndcY) {
+        pointerNDC.set(ndcX, ndcY);
+        raycaster.setFromCamera(pointerNDC, camera);
+        if (raycaster.ray.intersectPlane(waterPlane, hitPt)) {
+          if (isInsidePond(hitPt.x, hitPt.z, 0.25)) {
+            tossSeedTo(hitPt.x, hitPt.z);
+          } else {
+            statusMsg = '¡Lanza dentro del agua del laguito!';
+            statusTimer = 1.1;
+          }
+        }
+      },
+      update(dt, time) {
+        matWater.uniforms.uTime.value = time;
+        timeLeft -= dt;
+        if (timeLeft <= 0) {
+          exitMinigame(`¡Tiempo! Alimentaste a los patitos ${score} veces.`);
+          return;
+        }
+        if (statusTimer > 0) {
+          statusTimer -= dt;
+          if (statusTimer <= 0) statusMsg = '¡Toca el agua para lanzar semillitas!';
+        }
+
+        // Update flying seed arcs
+        for (let i = flyingSeeds.length - 1; i >= 0; i--) {
+          const fs = flyingSeeds[i];
+          fs.t += dt / fs.dur;
+          if (fs.t >= 1) {
+            // Check lily pad collision
+            const hitLily = lilyPadList.some((lp) => Math.hypot(fs.target.x - lp.x, fs.target.z - lp.z) < lp.r + 0.14);
+            if (hitLily) {
+              stageGroup.remove(fs.group);
+              statusMsg = '¡Rebotó en un nenúfar!';
+              statusTimer = 1.0;
+            } else {
+              fs.group.position.copy(fs.target);
+              floatingSeeds.push({ group: fs.group, pos: fs.target.clone(), age: 0 });
+              spawnRipple(fs.target.x, fs.target.z, 1.8);
+            }
+            flyingSeeds.splice(i, 1);
+          } else {
+            fs.group.position.lerpVectors(fs.start, fs.target, fs.t);
+            fs.group.position.y += Math.sin(fs.t * Math.PI) * 1.9;
+          }
+        }
+
+        // Age out uneaten floating seeds
+        for (let i = floatingSeeds.length - 1; i >= 0; i--) {
+          const s = floatingSeeds[i];
+          s.age += dt;
+          s.group.position.y = 0.065 + Math.sin(time * 4.5 + i) * 0.018;
+          if (s.age > 7.5) {
+            stageGroup.remove(s.group);
+            floatingSeeds.splice(i, 1);
+          }
+        }
+
+        // Update ripples
+        for (let i = ripples.length - 1; i >= 0; i--) {
+          const rp = ripples[i];
+          rp.age += dt;
+          const p = rp.age / rp.life;
+          if (p >= 1) {
+            stageGroup.remove(rp.mesh);
+            ripples.splice(i, 1);
+          } else {
+            const sc = 1 + p * rp.maxScale;
+            rp.mesh.scale.set(sc, 1, sc);
+          }
+        }
+
+        // Ducks seek nearest floating seed or swim calmly
+        for (const d of ducks) {
+          d.update(dt);
+          if (d.eatHop > 0) d.eatHop = Math.max(0, d.eatHop - dt * 2.8);
+
+          let targetSeed = null;
+          let bestDist = 7.5;
+          for (const s of floatingSeeds) {
+            const dist = Math.hypot(s.pos.x - d.root.position.x, s.pos.z - d.root.position.z);
+            if (dist < bestDist) {
+              bestDist = dist;
+              targetSeed = s;
+            }
+          }
+
+          if (targetSeed) {
+            const dx = targetSeed.pos.x - d.root.position.x;
+            const dz = targetSeed.pos.z - d.root.position.z;
+            const dist = Math.hypot(dx, dz);
+            if (dist < 0.62) {
+              // Ate the seeds!
+              stageGroup.remove(targetSeed.group);
+              const idx = floatingSeeds.indexOf(targetSeed);
+              if (idx >= 0) floatingSeeds.splice(idx, 1);
+              score++;
+              d.eatHop = 1.0;
+              spawnRipple(d.root.position.x, d.root.position.z, 2.2);
+              audio.playSFX(d.sfx || 'sfx_duck.wav');
+              statusMsg = '¡Ñam! +1 punto';
+              statusTimer = 0.85;
+            } else {
+              const spd = d.swimSpeed * 1.45;
+              d.root.position.x += (dx / dist) * spd * dt;
+              d.root.position.z += (dz / dist) * spd * dt;
+              d.visual.rotation.y = Math.atan2(dx, dz);
+            }
+          } else {
+            d.wanderTimer -= dt;
+            if (d.wanderTimer <= 0) {
+              d.wanderTimer = 1.8 + Math.random() * 2.2;
+              const a = Math.random() * Math.PI * 2;
+              d.wanderDir.set(Math.cos(a), 0, Math.sin(a));
+            }
+            d.root.position.x += d.wanderDir.x * (d.swimSpeed * 0.55) * dt;
+            d.root.position.z += d.wanderDir.z * (d.swimSpeed * 0.55) * dt;
+            if (!isInsidePond(d.root.position.x, d.root.position.z, 0.72)) {
+              clampToPond(d.root.position, 0.72);
+              d.wanderDir.set(-d.root.position.x, 0, -d.root.position.z).normalize();
+            }
+            d.visual.rotation.y = Math.atan2(d.wanderDir.x, d.wanderDir.z);
+          }
+
+          // Gently skirt lily pads
+          for (const lp of lilyPadList) {
+            const lx = d.root.position.x - lp.x;
+            const lz = d.root.position.z - lp.z;
+            const ld = Math.hypot(lx, lz);
+            const minD = lp.r + 0.35;
+            if (ld < minD && ld > 0.001) {
+              d.root.position.x = lp.x + (lx / ld) * minD;
+              d.root.position.z = lp.z + (lz / ld) * minD;
+            }
+          }
+          clampToPond(d.root.position, 0.65);
+          d.root.position.y = 0.04 + Math.sin(time * 3.5 + d.root.position.x) * 0.025 + Math.sin(d.eatHop * Math.PI) * 0.28;
+        }
+
+        camera.position.set(0.4, 6.8, 7.9);
+        camera.lookAt(0, 0.15, -0.35);
+        ui.updateMinigameSub(`Tiempo: ${Math.ceil(timeLeft)}s | Alimentados: ${score} | ${statusMsg}`);
+      }
+    };
+  }
+
+  // =========================================================================
+  // 10. RESCATE DE PATITOS BEBÉ (Control Mamá Pata, gather 5 lost ducklings to the dock!)
+  // =========================================================================
+  function startDuckRescue() {
+    audio.playBGM('bgm_principal.mp3');
+    ui.setControlsVisible(true);
+
+    const { matWater, clampToPond, dockPos, lilyPadList } = buildOrganicPondStage({
+      pondRx: 6.4,
+      pondRz: 4.5,
+      dockAngle: 0.52,
+      lilySpecs: [
+        { x: -3.4, z: -1.8, r: 0.78, lotus: true },
+        { x: -1.0, z: -2.4, r: 0.68, lotus: false },
+        { x: 1.9, z: -2.1, r: 0.72, lotus: true },
+        { x: -2.8, z: 1.6, r: 0.74, lotus: false },
+        { x: 0.3, z: 0.2, r: 0.66, lotus: true },
+        { x: 2.2, z: 1.9, r: 0.65, lotus: false },
+        { x: -4.8, z: -0.1, r: 0.62, lotus: false },
+      ]
+    });
+
+    // Golden safe zone ring right beside the wooden dock
+    const safeZonePos = new THREE.Vector3(dockPos.x * 0.80, 0, dockPos.z * 0.80);
+    const matBeacon = makeEmissiveMat(0xffe066, 0xffd23f, 0.95);
+    const safeRing = addTorus(stageGroup, 0.95, 1.06, [safeZonePos.x, 0.08, safeZonePos.z], matBeacon, [0, 0, 0]);
+
+    // Player controls Mamá Pata!
+    const mama = createDuck(0, { pos: [safeZonePos.x - 0.8, 0.04, safeZonePos.z], isSitting: false });
+    stageGroup.add(mama.root);
+    const mamaPos = mama.root.position;
+    let mamaYaw = -Math.PI * 0.75;
+    mama.visual.rotation.y = mamaYaw;
+
+    // Breadcrumb trail for smooth single-file duckling chain
+    const trail = [];
+    for (let i = 0; i < 160; i++) trail.push(mamaPos.clone());
+
+    // 5 lost baby ducklings hidden around the pond among lily pads
+    const lostCoords = [
+      [-4.6, -1.6],
+      [-2.1, -3.2],
+      [1.2, -3.0],
+      [-4.2, 2.2],
+      [-0.4, 2.5],
+    ];
+    const ducklings = lostCoords.map(([bx, bz]) => {
+      const b = createDuckling({ pos: [bx, 0.04, bz], isSitting: false });
+      stageGroup.add(b.root);
+      const halo = addTorus(stageGroup, 0.26, 0.33, [bx, 0.07, bz], matBeacon, [0, 0, 0]);
+      return { duck: b, halo, rescued: false, hop: 0 };
+    });
+
+    const rescuedOrder = [];
+    let finished = false;
+
+    ui.showMinigameHUD('Rescate de Patitos Bebé', 'Patitos rescatados: 0 / 5', () => {
+      exitMinigame(`Rescataste ${rescuedOrder.length} de 5 patitos bebé.`);
+    });
+
+    active = {
+      id: 'duck_rescue',
+      customCamera: true,
+      skyColor: 0x87ceeb,
+      update(dt, time, moveDir) {
+        matWater.uniforms.uTime.value = time;
+
+        // Pulse safe zone ring
+        const pulse = 1.0 + Math.sin(time * 4.0) * 0.06;
+        safeRing.scale.set(pulse, 1, pulse);
+
+        mama.update(dt);
+
+        if (!finished && moveDir && moveDir.lengthSq() > 0.001) {
+          const speed = 4.4;
+          const prevX = mamaPos.x;
+          const prevZ = mamaPos.z;
+          mamaPos.x += moveDir.x * speed * dt;
+          mamaPos.z += moveDir.z * speed * dt;
+
+          // Smoothly slide around lily pads
+          for (const lp of lilyPadList) {
+            const dx = mamaPos.x - lp.x;
+            const dz = mamaPos.z - lp.z;
+            const dist = Math.hypot(dx, dz);
+            const minD = lp.r + 0.42;
+            if (dist < minD && dist > 0.001) {
+              mamaPos.x = lp.x + (dx / dist) * minD;
+              mamaPos.z = lp.z + (dz / dist) * minD;
+            }
+          }
+          clampToPond(mamaPos, 0.62);
+
+          const moved = Math.hypot(mamaPos.x - prevX, mamaPos.z - prevZ);
+          if (moved > 0.004) {
+            const targetYaw = Math.atan2(mamaPos.x - prevX, mamaPos.z - prevZ);
+            let diff = targetYaw - mamaYaw;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            mamaYaw += diff * Math.min(1, dt * 10);
+            mama.visual.rotation.y = mamaYaw;
+
+            if (trail[0].distanceTo(mamaPos) > 0.14) {
+              trail.unshift(mamaPos.clone());
+              if (trail.length > 180) trail.pop();
+            }
+          }
+        }
+        mamaPos.y = 0.04 + Math.sin(time * 4.2) * 0.025;
+
+        // Check & update the 5 baby ducklings
+        for (const item of ducklings) {
+          item.duck.update(dt);
+          if (!item.rescued) {
+            item.duck.root.position.y = 0.04 + Math.abs(Math.sin(time * 5.0 + item.duck.root.position.x)) * 0.06;
+            item.halo.scale.set(pulse, 1, pulse);
+            const d = Math.hypot(mamaPos.x - item.duck.root.position.x, mamaPos.z - item.duck.root.position.z);
+            if (d < 1.25) {
+              item.rescued = true;
+              item.halo.visible = false;
+              item.hop = 1.0;
+              rescuedOrder.push(item);
+              audio.playSFX(item.duck.sfx || 'sfx_chick.wav');
+            }
+          }
+        }
+
+        // Single-file chain following Mamá Pata's trail
+        rescuedOrder.forEach((item, idx) => {
+          const trailIdx = Math.min(trail.length - 1, (idx + 1) * 5);
+          const target = trail[trailIdx];
+          const cur = item.duck.root.position;
+          const dx = target.x - cur.x;
+          const dz = target.z - cur.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.06) {
+            cur.x += dx * Math.min(1, dt * 7.5);
+            cur.z += dz * Math.min(1, dt * 7.5);
+            item.duck.visual.rotation.y = Math.atan2(dx, dz);
+          }
+          if (item.hop > 0) item.hop = Math.max(0, item.hop - dt * 2.5);
+          cur.y = 0.04 + Math.sin(time * 4.5 + idx) * 0.02 + Math.sin(item.hop * Math.PI) * 0.25;
+        });
+
+        if (rescuedOrder.length === ducklings.length && !finished) {
+          const distToDock = Math.hypot(mamaPos.x - safeZonePos.x, mamaPos.z - safeZonePos.z);
+          if (distToDock < 1.65) {
+            finished = true;
+            for (const item of rescuedOrder) item.hop = 1.0;
+            audio.playSFX('sfx_duck.wav');
+            ui.updateMinigameSub('¡Rescate completo! ¡Todos los patitos están a salvo!');
+            setTimeout(() => {
+              if (active && active.id === 'duck_rescue') {
+                exitMinigame('¡Bravo! Mamá Pata reunió a los 5 patitos bebé y los llevó sanos y salvos al muelle.');
+              }
+            }, 1350);
+          } else {
+            ui.updateMinigameSub('¡Todos reunidos (5/5)! Llévalos al muelle dorado');
+          }
+        } else if (!finished) {
+          ui.updateMinigameSub(`Patitos rescatados: ${rescuedOrder.length} / 5`);
+        }
+
+        camera.position.set(mamaPos.x * 0.45 + 0.5, 7.6, mamaPos.z * 0.45 + 8.6);
+        camera.lookAt(mamaPos.x * 0.5, 0.2, mamaPos.z * 0.5 - 0.3);
       }
     };
   }

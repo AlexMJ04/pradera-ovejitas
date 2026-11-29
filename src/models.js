@@ -537,17 +537,38 @@ export function createSheep(style = SHEEP_STYLES.PINK_WINGED, opts = {}) {
       }
 
       if (colliders && colliders.length && !this.lockedInCorral) {
-        const res = resolvePointCircle(this.pos.x, this.pos.z, 0.45, colliders);
+        const bx = this.pos.x;
+        const bz = this.pos.z;
+        const res = resolvePointCircle(bx, bz, 0.48, colliders);
+        const pushX = res.x - bx;
+        const pushZ = res.z - bz;
         this.pos.x = res.x;
         this.pos.z = res.z;
+        // If sheep bumps into the pond edge or any obstacle, steer tangentially around it immediately!
+        if (Math.hypot(pushX, pushZ) > 0.004 && isMoving) {
+          const b = bounds || { minX: -19.5, maxX: 19.5, minZ: -19.5, maxZ: 19.5 };
+          const len = Math.hypot(pushX, pushZ);
+          const nx = pushX / len;
+          const nz = pushZ / len;
+          // Tangent vector (skirt smoothly around pond/fence) + slight outward bias
+          const side = (this.hopPhase % 2 < 1) ? 1 : -1;
+          const tx = -nz * side + nx * 0.45;
+          const tz = nx * side + nz * 0.45;
+          this.targetPos.set(
+            THREE.MathUtils.clamp(this.pos.x + tx * 4.5, b.minX, b.maxX),
+            0,
+            THREE.MathUtils.clamp(this.pos.z + tz * 4.5, b.minZ, b.maxZ)
+          );
+          this.stuckTimer = 0;
+        }
       }
 
-      // Anti-stuck detector: if sheep didn't move 0.15m over 1.0s while trying to walk, pick a fresh target!
+      // Fast anti-stuck detector
       if (isMoving) {
         const moved = Math.hypot(this.pos.x - this.lastPos.x, this.pos.z - this.lastPos.z);
         if (moved < 0.004) {
           this.stuckTimer += dt;
-          if (this.stuckTimer > 0.75) {
+          if (this.stuckTimer > 0.35) {
             this.pickNewTarget(bounds, troughSpots);
           }
         } else {
