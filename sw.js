@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pradera-ovejitas-v21';
+const CACHE_NAME = 'pradera-ovejitas-v22';
 
 const CORE_ASSETS = [
   './',
@@ -23,6 +23,8 @@ const AUDIO_ASSETS = [
   './audio/bgm_ovejas_dormir.mp3',
   './audio/bgm_principal.mp3',
   './audio/bgm_principal_noche.mp3',
+  './audio/bgm_nye_map.mp3',
+  './audio/bgm_nye_special.mp3',
   './audio/sfx_chick.wav',
   './audio/sfx_cow.wav',
   './audio/sfx_goat.wav',

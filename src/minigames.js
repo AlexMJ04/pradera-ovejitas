@@ -50,16 +50,17 @@ const INSTRUCTIONS = {
     body: '¡Rescata la mayor cantidad de patitos bebé en 45 segundos!\nControla a Mamá Pata, reúne los 5 patitos en filita india y llévalos al muelle dorado.\nCada vez que entregues un grupo, aparecerán 5 nuevos patitos al azar en el lago.\n\nPC: WASD / Flechas   |   Teléfono/Web: Joystick táctil',
   },
   nye_dance: {
-    title: '✨ Baile de Año Nuevo ✨',
+    title: 'Baile de Año Nuevo',
     body: 'Un baile especial bajo las luces festivas de la pradera.',
   },
   nye_fireworks: {
-    title: '🎆 ¡Feliz Año Nuevo! 🎆',
+    title: '¡Feliz Año Nuevo!',
     body: 'Los dos granjeritos contemplan juntos los fuegos artificiales de medianoche.',
   },
 };
 
-export function createMinigameManager({ scene, ui, audio, camera, player, getWorld, onExitToWorld }) {
+export function createMinigameManager({ scene, ui, audio, camera, player, getPlayer, getWorld, onExitToWorld }) {
+  const curPlayer = () => (getPlayer ? getPlayer() : player);
   let active = null;
   let stageGroup = null;
   const raycaster = new THREE.Raycaster();
@@ -76,7 +77,8 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
     ui.setTVOverlayVisible(false);
     if (ui.hidePoemOverlay) ui.hidePoemOverlay();
     ui.setControlsMode('full');
-    player.setCarriedItem('');
+    const p = curPlayer();
+    if (p && p.setCarriedItem) p.setCarriedItem('');
     active = null;
   }
 
@@ -115,7 +117,8 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
 
     const world = getWorld();
     if (world) world.root.visible = false;
-    player.root.visible = false;
+    const p = curPlayer();
+    if (p && p.root) p.root.visible = false;
 
     stageGroup = new THREE.Group();
     scene.add(stageGroup);
@@ -2126,13 +2129,240 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
   }
 
   // =========================================================================
-  // 11. BAILE ROMÁNTICO DE AÑO NUEVO + POEMA 1 (Close-up multi-angle cinematic!)
+  // SHARED WEB-AUDIO FIREWORK SFX + SINGLE-DRAW-CALL GPU FIREWORKS ENGINE
+  // =========================================================================
+  let fwAudioCtx = null;
+  function getFwAudioCtx() {
+    try {
+      if (!fwAudioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) fwAudioCtx = new AC();
+      }
+      if (fwAudioCtx && fwAudioCtx.state === 'suspended') fwAudioCtx.resume().catch(() => {});
+      return fwAudioCtx;
+    } catch (_) { return null; }
+  }
+
+  function playFireworkLaunchSFX(volume = 0.08) {
+    const ctx = getFwAudioCtx();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      const dur = 0.35;
+      const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(900, now);
+      filter.frequency.exponentialRampToValueAtTime(2600, now + dur);
+      filter.Q.value = 4.0;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      src.connect(filter).connect(gain).connect(ctx.destination);
+      src.start(now);
+    } catch (_) {}
+  }
+
+  function playFireworkBoomSFX(volume = 0.22) {
+    const ctx = getFwAudioCtx();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      // 1. Warm low thump
+      const osc = ctx.createOscillator();
+      const oscGain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(95, now);
+      osc.frequency.exponentialRampToValueAtTime(28, now + 0.38);
+      oscGain.gain.setValueAtTime(volume * 0.9, now);
+      oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+      osc.connect(oscGain).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.44);
+
+      // 2. Crisp burst & sparkle crackle
+      const dur = 0.72;
+      const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) {
+        const t = i / data.length;
+        const crackle = t > 0.22 && Math.random() < 0.06 ? 1.8 : 1.0;
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, 1.8) * crackle;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(3200, now);
+      filter.frequency.exponentialRampToValueAtTime(520, now + dur);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      src.connect(filter).connect(gain).connect(ctx.destination);
+      src.start(now);
+    } catch (_) {}
+  }
+
+  function createFireworksEngine(parent, opts = {}) {
+    const maxParts = opts.maxParts || 460;
+    const zMin = opts.zMin ?? -24;
+    const zMax = opts.zMax ?? -14;
+    const xSpread = opts.xSpread ?? 18;
+    const yMin = opts.yMin ?? 6.0;
+    const yMax = opts.yMax ?? 11.2;
+    const sfxScale = opts.sfxScale ?? 1.0;
+    const skyFlash = opts.skyFlash || null;
+
+    const positions = new Float32Array(maxParts * 3);
+    const colors = new Float32Array(maxParts * 3);
+    for (let i = 0; i < maxParts; i++) positions[i * 3 + 1] = -999;
+
+    const pGeo = new THREE.BufferGeometry();
+    pGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    pGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+    const sc = document.createElement('canvas');
+    sc.width = 32; sc.height = 32;
+    const sctx = sc.getContext('2d');
+    const sg = sctx.createRadialGradient(16, 16, 1, 16, 16, 15);
+    sg.addColorStop(0, 'rgba(255,255,255,1)');
+    sg.addColorStop(0.35, 'rgba(255,245,210,0.88)');
+    sg.addColorStop(1, 'rgba(255,255,255,0)');
+    sctx.fillStyle = sg;
+    sctx.fillRect(0, 0, 32, 32);
+    const spriteTex = new THREE.CanvasTexture(sc);
+
+    const pMat = new THREE.PointsMaterial({
+      size: opts.pointSize || 0.52,
+      map: spriteTex,
+      vertexColors: true,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      sizeAttenuation: true,
+    });
+    parent.add(new THREE.Points(pGeo, pMat));
+
+    const particles = [];
+    for (let i = 0; i < maxParts; i++) {
+      particles.push({ active: false, x: 0, y: -999, z: 0, vx: 0, vy: 0, vz: 0, r: 1, g: 1, b: 1, age: 0, life: 1 });
+    }
+    let nextIdx = 0;
+    function spawnParticle(x, y, z, vx, vy, vz, colorHex, life) {
+      const p = particles[nextIdx];
+      nextIdx = (nextIdx + 1) % maxParts;
+      const c = new THREE.Color(colorHex);
+      p.active = true;
+      p.x = x; p.y = y; p.z = z;
+      p.vx = vx; p.vy = vy; p.vz = vz;
+      p.r = c.r; p.g = c.g; p.b = c.b;
+      p.age = 0; p.life = life;
+    }
+
+    const PALETTES = [
+      [0xffd659, 0xfff3b0, 0xff9f43],
+      [0xff6fa8, 0xffb8d9, 0xffe066],
+      [0x56c2ff, 0xa8e6ff, 0xffffff],
+      [0xb67bff, 0xff94d2, 0xffe699],
+      [0x52e59b, 0xb5ffda, 0xffe066],
+    ];
+    const rockets = [];
+    let launchTimer = 0.2;
+
+    function launchRocket() {
+      const palette = PALETTES[Math.floor(Math.random() * PALETTES.length)];
+      const rx = (Math.random() - 0.5) * xSpread;
+      const rz = zMin + Math.random() * (zMax - zMin);
+      const targetY = yMin + Math.random() * (yMax - yMin);
+      rockets.push({ x: rx, y: 0.5, z: rz, vy: 9.5 + Math.random() * 2.8, targetY, palette });
+      if (sfxScale > 0) playFireworkLaunchSFX(0.06 * sfxScale);
+    }
+
+    function explodeRocket(r) {
+      const count = opts.burstCount || 44;
+      const isRing = Math.random() < 0.3;
+      for (let i = 0; i < count; i++) {
+        const col = r.palette[i % r.palette.length];
+        let vx, vy, vz;
+        if (isRing) {
+          const a = (i / count) * Math.PI * 2;
+          const spd = 3.8 + (Math.random() - 0.5) * 0.6;
+          vx = Math.cos(a) * spd; vy = Math.sin(a) * spd; vz = (Math.random() - 0.5) * 0.8;
+        } else {
+          const theta = Math.random() * Math.PI * 2;
+          const phi = Math.acos(2 * Math.random() - 1);
+          const spd = 2.4 + Math.random() * 3.2;
+          vx = Math.sin(phi) * Math.cos(theta) * spd;
+          vy = Math.cos(phi) * spd;
+          vz = Math.sin(phi) * Math.sin(theta) * spd;
+        }
+        spawnParticle(r.x, r.y, r.z, vx, vy, vz, col, 1.35 + Math.random() * 0.65);
+      }
+      if (sfxScale > 0) playFireworkBoomSFX(0.18 * sfxScale);
+      if (skyFlash) {
+        skyFlash.color.setHex(r.palette[0]);
+        skyFlash.intensity = 2.3;
+        skyFlash.position.set(r.x * 0.4, r.y, r.z * 0.5);
+      }
+    }
+
+    return {
+      update(dt) {
+        launchTimer -= dt;
+        if (launchTimer <= 0) {
+          launchRocket();
+          if (Math.random() < (opts.doubleChance ?? 0.3)) launchRocket();
+          launchTimer = (opts.intervalMin ?? 0.65) + Math.random() * (opts.intervalSpan ?? 0.65);
+        }
+        for (let i = rockets.length - 1; i >= 0; i--) {
+          const rk = rockets[i];
+          rk.y += rk.vy * dt;
+          spawnParticle(rk.x, rk.y, rk.z, (Math.random() - 0.5) * 0.3, -0.8, (Math.random() - 0.5) * 0.3, 0xffe9a3, 0.32);
+          if (rk.y >= rk.targetY) {
+            explodeRocket(rk);
+            rockets.splice(i, 1);
+          }
+        }
+        if (skyFlash && skyFlash.intensity > 0) {
+          skyFlash.intensity = Math.max(0, skyFlash.intensity - dt * 3.2);
+        }
+        const posArr = pGeo.attributes.position.array;
+        const colArr = pGeo.attributes.color.array;
+        for (let i = 0; i < maxParts; i++) {
+          const p = particles[i];
+          if (!p.active) continue;
+          p.age += dt;
+          if (p.age >= p.life) {
+            p.active = false;
+            posArr[i * 3 + 1] = -999;
+            continue;
+          }
+          p.vy -= 2.35 * dt;
+          p.vx *= 0.985; p.vz *= 0.985;
+          p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+          const fade = Math.max(0, 1 - (p.age / p.life));
+          posArr[i * 3] = p.x; posArr[i * 3 + 1] = p.y; posArr[i * 3 + 2] = p.z;
+          colArr[i * 3] = p.r * fade; colArr[i * 3 + 1] = p.g * fade; colArr[i * 3 + 2] = p.b * fade;
+        }
+        pGeo.attributes.position.needsUpdate = true;
+        pGeo.attributes.color.needsUpdate = true;
+      }
+    };
+  }
+
+  // =========================================================================
+  // 11. BAILE ROMÁNTICO DE AÑO NUEVO + POEMA 1 (Manos unidas, cielo estrellado + fuegos!)
   // =========================================================================
   function startNYEDance() {
-    audio.playBGM('bgm_casa_noche.mp3');
+    audio.playBGM('bgm_nye_special.mp3');
     ui.setControlsMode('none');
 
     const matGrass = makeMat(0x285426, 0.94);
+    const matHill = makeMat(0x19381e, 0.95);
     const matFloor = makeWoodPlankMat(0x8c5a32, 3, 3);
     const matWood = makeWoodPlankMat(0x523119, 2, 2);
     const matGold = makeEmissiveMat(0xf7cf52, 0xffd24c, 0.55);
@@ -2141,28 +2371,32 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
     const matBulbW = makeEmissiveMat(0xffffff, 0xfff4d6, 1.35);
     const matSilver = makeMat(0xe6edf5, 0.25, 0.55);
     const matRose = makeMat(0xf4a4b8, 0.3, 0.4);
-    const matStar = makeEmissiveMat(0xfff7d6, 0xfff2b2, 1.8);
+    const matMoon = makeEmissiveMat(0xfff7dc, 0xfff0b8, 1.7);
+    const matStar = makeEmissiveMat(0xffffff, 0xeef5ff, 1.9);
     const matFirefly = makeEmissiveMat(0xffe97d, 0xffd23f, 2.2);
 
-    // Warm festive ground & dance floor
-    addBox(stageGroup, [34, 0.4, 34], [0, -0.2, 0], matGrass);
+    // Warm festive ground, distant hills & dance floor
+    addBox(stageGroup, [44, 0.4, 44], [0, -0.2, 0], matGrass);
+    addSphere(stageGroup, 14, [-14, -10.2, -24], matHill, [1.8, 0.7, 1.0], 12, 10);
+    addSphere(stageGroup, 15, [14, -10.5, -24], matHill, [1.9, 0.7, 1.0], 12, 10);
     addCylinder(stageGroup, 3.0, 3.1, 0.1, [0, 0.05, 0], matFloor, [0, 0, 0], 28);
     addTorus(stageGroup, 2.92, 3.12, [0, 0.11, 0], matGold, [0, 0, 0]);
     addTorus(stageGroup, 1.2, 1.3, [0, 0.11, 0], matBulbG, [0, 0, 0]);
 
     // Warm spotlights illuminating the dancing couple
-    const keyLight = new THREE.PointLight(0xffe2a8, 2.2, 14);
-    keyLight.position.set(1.5, 3.2, 2.2);
-    const rimLight = new THREE.PointLight(0xffb5d8, 1.3, 12);
-    rimLight.position.set(-2.2, 2.6, -2.2);
-    stageGroup.add(keyLight, rimLight);
+    const keyLight = new THREE.PointLight(0xffe2a8, 2.4, 16);
+    keyLight.position.set(1.8, 3.4, 2.4);
+    const rimLight = new THREE.PointLight(0xffb5d8, 1.5, 14);
+    rimLight.position.set(-2.4, 2.8, -2.4);
+    const skyFlash = new THREE.PointLight(0xffd25a, 0, 32);
+    skyFlash.position.set(0, 9, -14);
+    stageGroup.add(keyLight, rimLight, skyFlash);
 
     // 4 festive posts + overhead crossed fairy-light garlands + floating balloons
     const posts = [[-3.1, -3.1], [3.1, -3.1], [-3.1, 3.1], [3.1, 3.1]];
     for (const [px, pz] of posts) {
       addCylinder(stageGroup, 0.08, 0.10, 3.1, [px, 1.55, pz], matWood);
       addSphere(stageGroup, 0.15, [px, 3.16, pz], matBulbG);
-      // Corner balloons
       addSphere(stageGroup, 0.22, [px * 1.05, 2.2, pz * 1.05], matGold, [0.92, 1.15, 0.92], 10, 8);
       addSphere(stageGroup, 0.20, [px * 0.95, 2.55, pz * 1.08], matRose, [0.92, 1.15, 0.92], 10, 8);
       addSphere(stageGroup, 0.19, [px * 1.08, 2.45, pz * 0.95], matSilver, [0.92, 1.15, 0.92], 10, 8);
@@ -2184,32 +2418,39 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
       }
     }
 
-    // Starry sky + drifting golden fireflies
-    for (let i = 0; i < 55; i++) {
+    // Detailed starry sky all around + glowing moon + background fireworks!
+    addSphere(stageGroup, 1.4, [-12, 11.5, -24], matMoon, [1, 1, 1], 14, 12);
+    for (let i = 0; i < 110; i++) {
       const a = (i * 2.3999) % (Math.PI * 2);
-      const r = 10 + (i % 7) * 2.2;
-      const y = 5.5 + (i % 5) * 1.8;
-      addSphere(stageGroup, 0.065, [Math.cos(a) * r, y, Math.sin(a) * r], matStar, [1, 1, 1], 5, 5);
+      const r = 14 + (i % 8) * 2.4;
+      const y = 3.8 + (i % 7) * 1.9;
+      addSphere(stageGroup, 0.065 + (i % 3) * 0.025, [Math.cos(a) * r, y, Math.sin(a) * r], matStar, [1, 1, 1], 5, 5);
     }
+    const bgFireworks = createFireworksEngine(stageGroup, {
+      maxParts: 320, zMin: -22, zMax: -13, xSpread: 20, yMin: 4.5, yMax: 9.8,
+      burstCount: 36, intervalMin: 0.9, intervalSpan: 0.85, doubleChance: 0.25,
+      sfxScale: 0.55, skyFlash
+    });
+
     const fireflies = [];
     for (let i = 0; i < 18; i++) {
       const a = (i / 18) * Math.PI * 2;
-      const rad = 1.6 + (i % 3) * 0.85;
+      const rad = 1.8 + (i % 3) * 0.85;
       const ff = addSphere(stageGroup, 0.045, [Math.cos(a) * rad, 0.8 + (i % 4) * 0.45, Math.sin(a) * rad], matFirefly, [1, 1, 1], 6, 6);
       fireflies.push({ mesh: ff, angle: a, rad, baseY: ff.position.y, phase: i * 0.7 });
     }
 
-    // The dancing couple group (rotates gently as they waltz together!)
+    // The dancing couple TRULY holding hands (positioned close at +-0.265 with arms joined!)
     const couplePivot = new THREE.Group();
     couplePivot.position.set(0, 0.1, 0);
     stageGroup.add(couplePivot);
 
     const girl = createFarmerPlayer();
-    girl.pos.set(0.38, 0, 0);
+    girl.pos.set(0.265, 0, 0);
     girl.visual.rotation.y = -Math.PI / 2;
     couplePivot.add(girl.root);
 
-    const boy = createFarmerBoy({ pos: [-0.38, 0, 0], yawDeg: 90 });
+    const boy = createFarmerBoy({ pos: [-0.265, 0, 0], yawDeg: 90 });
     couplePivot.add(boy.root);
 
     const DANCE_POEM = [
@@ -2217,52 +2458,52 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
       'Tomarte de la mano y bailar contigo bajo estas estrellas,\nconvierte cada segundo en la noche más bella.',
       'Mi princesita, gracias por llenar mis días de calma y calor,\npor hacer de cada sonrisa el regalo más grande de amor.',
       'Que este nuevo año nos encuentre siempre así, abrazados,\nriendo bajito, soñando despiertos y enamorados.',
-      'Porque pase el tiempo que pase, mi reina, tú siempre serás\nmi comienzo favorito, mi cielo y mi eterna paz. ✨',
-      '¡Feliz Año Nuevo, mi amor! Gracias por existir en mi vida. 💛',
+      'Porque pase el tiempo que pase, mi reina, tú siempre serás\nmi comienzo favorito, mi cielo y mi eterna paz.',
+      '¡Feliz Año Nuevo, mi amor! Gracias por existir en mi vida.',
     ];
 
     let elapsed = 0;
     let lastVerseIdx = -1;
-    const camPos = new THREE.Vector3(0, 1.35, 2.8);
-    const camLook = new THREE.Vector3(0, 0.92, 0);
+    const camPos = new THREE.Vector3(0, 1.55, 3.85);
+    const camLook = new THREE.Vector3(0, 1.15, 0);
     const desiredCamPos = new THREE.Vector3();
     const desiredCamLook = new THREE.Vector3();
 
-    ui.showMinigameHUD('✨ Baile de Año Nuevo ✨', 'El granjerito le dedica un poema a su princesita...', () => {
-      exitMinigame('¡Qué hermoso baile de Año Nuevo! 💛✨');
+    ui.showMinigameHUD('Baile de Año Nuevo', 'Bailando juntos bajo las estrellas y los fuegos artificiales', () => {
+      exitMinigame('¡Qué hermoso baile de Año Nuevo!');
     });
 
     active = {
       id: 'nye_dance',
       customCamera: true,
-      skyColor: 0x0b1026,
+      skyColor: 0x090e24,
       update(dt, time) {
         elapsed += dt;
+        bgFireworks.update(dt);
 
         // Gentle waltz rotation & swaying steps
-        couplePivot.rotation.y = elapsed * 0.34;
-        const sway = Math.sin(elapsed * 2.2);
-        const step = Math.abs(Math.sin(elapsed * 2.2)) * 0.045;
+        couplePivot.rotation.y = elapsed * 0.32;
+        const sway = Math.sin(elapsed * 2.1);
+        const step = Math.abs(Math.sin(elapsed * 2.1)) * 0.04;
         couplePivot.position.y = 0.1 + step;
 
-        // Couple holding hands & gently swaying heads
-        girl.leftArmPivot.rotation.x = -0.95 + sway * 0.08;
-        girl.rightArmPivot.rotation.x = -0.95 - sway * 0.08;
-        girl.leftArmPivot.rotation.z = 0.18;
-        girl.rightArmPivot.rotation.z = -0.18;
-        girl.leftLegPivot.rotation.x = sway * 0.22;
-        girl.rightLegPivot.rotation.x = -sway * 0.22;
-        girl.headPivot.rotation.z = sway * 0.08;
+        // Arms extended straight forward so their hands literally touch and stay clasped!
+        girl.leftArmPivot.rotation.x = -1.32 + sway * 0.06;
+        girl.rightArmPivot.rotation.x = -1.32 - sway * 0.06;
+        girl.leftArmPivot.rotation.z = 0.08;
+        girl.rightArmPivot.rotation.z = -0.08;
+        girl.leftLegPivot.rotation.x = sway * 0.2;
+        girl.rightLegPivot.rotation.x = -sway * 0.2;
+        girl.headPivot.rotation.z = sway * 0.07;
 
-        boy.leftArm.rotation.x = -0.95 - sway * 0.08;
-        boy.rightArm.rotation.x = -0.95 + sway * 0.08;
-        boy.leftArm.rotation.z = 0.18;
-        boy.rightArm.rotation.z = -0.18;
-        boy.leftLeg.rotation.x = -sway * 0.22;
-        boy.rightLeg.rotation.x = sway * 0.22;
-        boy.head.rotation.z = -sway * 0.08;
+        boy.leftArm.rotation.x = -1.32 - sway * 0.06;
+        boy.rightArm.rotation.x = -1.32 + sway * 0.06;
+        boy.leftArm.rotation.z = 0.08;
+        boy.rightArm.rotation.z = -0.08;
+        boy.leftLeg.rotation.x = -sway * 0.2;
+        boy.rightLeg.rotation.x = sway * 0.2;
+        boy.head.rotation.z = -sway * 0.07;
 
-        // Floating golden fireflies
         for (const f of fireflies) {
           f.angle += dt * 0.28;
           f.mesh.position.set(
@@ -2272,37 +2513,32 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
           );
         }
 
-        // Smoothly changing cinematic camera angles every 6.5s!
+        // Pull camera slightly further back so couple, hands, starry sky & fireworks all frame beautifully!
         const shot = Math.floor(elapsed / 6.5) % 4;
         if (shot === 0) {
-          // Classic romantic medium shot
-          desiredCamPos.set(Math.sin(elapsed * 0.18) * 0.9, 1.32, 2.45);
-          desiredCamLook.set(0, 0.92, 0);
+          desiredCamPos.set(Math.sin(elapsed * 0.16) * 1.1, 1.52, 3.85);
+          desiredCamLook.set(0, 1.18, -1.0);
         } else if (shot === 1) {
-          // Tender close-up on their faces & hands
-          desiredCamPos.set(Math.cos(elapsed * 0.22) * 1.65, 1.18, Math.sin(elapsed * 0.22) * 1.65);
-          desiredCamLook.set(0, 0.98, 0);
+          desiredCamPos.set(2.85, 1.35, 2.75);
+          desiredCamLook.set(0, 1.05, -0.5);
         } else if (shot === 2) {
-          // Low romantic upward angle with fairy lights & stars behind
-          desiredCamPos.set(-1.75, 0.72, 1.75);
-          desiredCamLook.set(0, 1.15, 0);
+          // Low upward angle showcasing both holding hands with starry sky & fireworks behind
+          desiredCamPos.set(-2.35, 0.92, 2.95);
+          desiredCamLook.set(0, 1.55, -2.5);
         } else {
-          // Slow orbital wide-close romantic shot
-          const orb = elapsed * 0.35;
-          desiredCamPos.set(Math.cos(orb) * 2.35, 1.55, Math.sin(orb) * 2.35);
-          desiredCamLook.set(0, 0.88, 0);
+          desiredCamPos.set(Math.sin(elapsed * 0.22) * 2.8, 1.72, 3.45);
+          desiredCamLook.set(0, 1.15, -1.2);
         }
-        camPos.lerp(desiredCamPos, Math.min(1, dt * 2.2));
-        camLook.lerp(desiredCamLook, Math.min(1, dt * 2.5));
+        camPos.lerp(desiredCamPos, Math.min(1, dt * 2.0));
+        camLook.lerp(desiredCamLook, Math.min(1, dt * 2.2));
         camera.position.copy(camPos);
         camera.lookAt(camLook);
 
-        // Update romantic poem verse every 6.5 seconds (loops gently)
         const vIdx = Math.floor(elapsed / 6.5) % DANCE_POEM.length;
         if (vIdx !== lastVerseIdx) {
           lastVerseIdx = vIdx;
           if (ui.showPoemOverlay) {
-            ui.showPoemOverlay('💛 Jaspecito dice...', DANCE_POEM[vIdx]);
+            ui.showPoemOverlay('Alesito dice...', DANCE_POEM[vIdx]);
           }
         }
       }
@@ -2310,20 +2546,19 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
   }
 
   // =========================================================================
-  // 12. FUEGOS ARTIFICIALES DE AÑO NUEVO (Vista desde atrás + GPU Points + Poema 2!)
+  // 12. FUEGOS ARTIFICIALES DE AÑO NUEVO (Vista desde atrás + GPU Points + SFX + Poema 2!)
   // =========================================================================
   function startNYEFireworks() {
-    audio.playBGM('bgm_ovejas_dormir.mp3');
+    audio.playBGM('bgm_nye_special.mp3');
     ui.setControlsMode('none');
 
     const matGrass = makeMat(0x1f4222, 0.96);
     const matHill = makeMat(0x17331b, 0.96);
     const matWood = makeWoodPlankMat(0x523119, 2, 2);
     const matLantern = makeEmissiveMat(0xffdd78, 0xffca42, 1.4);
-    const matMoon = makeEmissiveMat(0xfff7dc, 0xfff0b8, 1.6);
-    const matStar = makeEmissiveMat(0xffffff, 0xe8f2ff, 1.5);
+    const matMoon = makeEmissiveMat(0xfff7dc, 0xfff0b8, 1.7);
+    const matStar = makeEmissiveMat(0xffffff, 0xe8f2ff, 1.8);
 
-    // Meadow hill & rustic wooden fence overlooking the night sky
     addBox(stageGroup, [44, 0.4, 44], [0, -0.2, 0], matGrass);
     addSphere(stageGroup, 14, [-12, -10.5, -24], matHill, [1.8, 0.7, 1.0], 14, 10);
     addSphere(stageGroup, 15, [12, -10.8, -26], matHill, [1.9, 0.7, 1.0], 14, 10);
@@ -2332,151 +2567,52 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
     }
     addBox(stageGroup, [15, 0.12, 0.08], [0, 0.82, -2.4], matWood);
     addBox(stageGroup, [15, 0.12, 0.08], [0, 0.42, -2.4], matWood);
-    // Warm lanterns flanking the couple
     for (const lx of [-2.4, 2.4]) {
       addCylinder(stageGroup, 0.06, 0.08, 1.9, [lx, 0.95, -2.35], matWood);
       addBox(stageGroup, [0.22, 0.26, 0.22], [lx, 2.0, -2.35], matLantern);
     }
-    const warmLight = new THREE.PointLight(0xffd584, 1.5, 10);
+    const warmLight = new THREE.PointLight(0xffd584, 1.7, 12);
     warmLight.position.set(0, 1.9, -1.6);
-    stageGroup.add(warmLight);
-
-    // Dynamic firework sky flash light (reflects softly on the couple's hats & shoulders!)
     const skyFlash = new THREE.PointLight(0xffd25a, 0, 35);
     skyFlash.position.set(0, 10, -14);
-    stageGroup.add(skyFlash);
+    stageGroup.add(warmLight, skyFlash);
 
-    // Glowing moon & 65 stars
     addSphere(stageGroup, 1.35, [-11.5, 12.5, -28], matMoon, [1, 1, 1], 14, 12);
-    for (let i = 0; i < 65; i++) {
-      const sx = ((i * 37) % 42) - 21;
-      const sy = 5.0 + ((i * 19) % 14);
+    for (let i = 0; i < 85; i++) {
+      const sx = ((i * 37) % 44) - 22;
+      const sy = 4.6 + ((i * 19) % 14);
       const sz = -25 - (i % 7) * 1.8;
-      addSphere(stageGroup, 0.055 + (i % 3) * 0.02, [sx, sy, sz], matStar, [1, 1, 1], 5, 5);
+      addSphere(stageGroup, 0.06 + (i % 3) * 0.022, [sx, sy, sz], matStar, [1, 1, 1], 5, 5);
     }
 
-    // Both farmers standing close together, BACK facing the camera, looking up at the sky!
-    const boy = createFarmerBoy({ pos: [-0.42, 0, -0.75], yawDeg: 180 });
+    const boy = createFarmerBoy({ pos: [-0.40, 0, -0.75], yawDeg: 180 });
     const girl = createFarmerPlayer();
-    girl.pos.set(0.42, 0, -0.75);
+    girl.pos.set(0.40, 0, -0.75);
     girl.visual.rotation.y = Math.PI;
     stageGroup.add(boy.root, girl.root);
-    // Tilt heads gently upward toward the fireworks
     boy.head.rotation.x = -0.26;
     girl.headPivot.rotation.x = -0.26;
 
-    // Ultra-optimized single-draw-call GPU Particle System for Realistic Fireworks!
-    const MAX_PARTS = 460;
-    const positions = new Float32Array(MAX_PARTS * 3);
-    const colors = new Float32Array(MAX_PARTS * 3);
-    for (let i = 0; i < MAX_PARTS; i++) {
-      positions[i * 3 + 1] = -999; // hidden off-screen
-    }
-    const pGeo = new THREE.BufferGeometry();
-    pGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    pGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-
-    // Soft glowing radial sprite texture (32x32 Canvas)
-    const sc = document.createElement('canvas');
-    sc.width = 32; sc.height = 32;
-    const sctx = sc.getContext('2d');
-    const sg = sctx.createRadialGradient(16, 16, 1, 16, 16, 15);
-    sg.addColorStop(0, 'rgba(255,255,255,1)');
-    sg.addColorStop(0.35, 'rgba(255,245,210,0.85)');
-    sg.addColorStop(1, 'rgba(255,255,255,0)');
-    sctx.fillStyle = sg;
-    sctx.fillRect(0, 0, 32, 32);
-    const spriteTex = new THREE.CanvasTexture(sc);
-
-    const pMat = new THREE.PointsMaterial({
-      size: 0.48,
-      map: spriteTex,
-      vertexColors: true,
-      transparent: true,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      sizeAttenuation: true,
+    const fireworks = createFireworksEngine(stageGroup, {
+      maxParts: 460, zMin: -24, zMax: -14, xSpread: 18, yMin: 6.0, yMax: 11.4,
+      burstCount: 46, intervalMin: 0.65, intervalSpan: 0.65, doubleChance: 0.35,
+      sfxScale: 1.0, skyFlash
     });
-    const pointsMesh = new THREE.Points(pGeo, pMat);
-    stageGroup.add(pointsMesh);
-
-    const particles = [];
-    for (let i = 0; i < MAX_PARTS; i++) {
-      particles.push({ active: false, x: 0, y: -999, z: 0, vx: 0, vy: 0, vz: 0, r: 1, g: 1, b: 1, age: 0, life: 1 });
-    }
-    let nextPIdx = 0;
-    function spawnParticle(x, y, z, vx, vy, vz, colorHex, life) {
-      const p = particles[nextPIdx];
-      nextPIdx = (nextPIdx + 1) % MAX_PARTS;
-      const c = new THREE.Color(colorHex);
-      p.active = true;
-      p.x = x; p.y = y; p.z = z;
-      p.vx = vx; p.vy = vy; p.vz = vz;
-      p.r = c.r; p.g = c.g; p.b = c.b;
-      p.age = 0;
-      p.life = life;
-    }
-
-    const PALETTES = [
-      [0xffd659, 0xfff3b0, 0xff9f43], // Gold & Champagne
-      [0xff6fa8, 0xffb8d9, 0xffe066], // Rose & Gold
-      [0x56c2ff, 0xa8e6ff, 0xffffff], // Sky Blue & Silver
-      [0xb67bff, 0xff94d2, 0xffe699], // Violet & Pink
-      [0x52e59b, 0xb5ffda, 0xffe066], // Emerald & Gold
-    ];
-    const rockets = [];
-    let launchTimer = 0.25;
-
-    function launchRocket() {
-      const palette = PALETTES[Math.floor(Math.random() * PALETTES.length)];
-      const rx = (Math.random() - 0.5) * 18;
-      const rz = -15 - Math.random() * 9;
-      const targetY = 6.2 + Math.random() * 5.2;
-      rockets.push({ x: rx, y: 0.4, z: rz, vy: 9.5 + Math.random() * 3.0, targetY, palette });
-    }
-
-    function explodeRocket(r) {
-      const count = 46;
-      const isRing = Math.random() < 0.3;
-      for (let i = 0; i < count; i++) {
-        const col = r.palette[i % r.palette.length];
-        let vx, vy, vz;
-        if (isRing) {
-          const a = (i / count) * Math.PI * 2;
-          const spd = 3.8 + (Math.random() - 0.5) * 0.6;
-          vx = Math.cos(a) * spd;
-          vy = Math.sin(a) * spd;
-          vz = (Math.random() - 0.5) * 0.8;
-        } else {
-          // Spherical chrysanthemum burst
-          const theta = Math.random() * Math.PI * 2;
-          const phi = Math.acos(2 * Math.random() - 1);
-          const spd = 2.4 + Math.random() * 3.2;
-          vx = Math.sin(phi) * Math.cos(theta) * spd;
-          vy = Math.cos(phi) * spd;
-          vz = Math.sin(phi) * Math.sin(theta) * spd;
-        }
-        spawnParticle(r.x, r.y, r.z, vx, vy, vz, col, 1.35 + Math.random() * 0.65);
-      }
-      skyFlash.color.setHex(r.palette[0]);
-      skyFlash.intensity = 2.4;
-      skyFlash.position.set(r.x * 0.4, r.y, r.z * 0.5);
-    }
 
     const FIREWORKS_POEM = [
       'Mira el cielo, mi amor, cómo estallan mil luces de colores,\ncelebrando el año nuevo y todos nuestros mejores sueños.',
       'Dicen que a medianoche hay que pedir un deseo al mirar arriba,\npero yo ya tengo el mío justo aquí, caminando a mi lado en la vida.',
       'Mi princesita, ni el fuego artificial más brillante de esta noche\npodría igualar la magia que nace cuando escucho tu voz.',
       'Mientras el reloj marca un nuevo comienzo para el mundo entero,\nmi único destino sigue siendo cuidarte, mi reina, con amor sincero.',
-      'Quédate así conmigo, mirando las estrellas y este cielo encendido,\nporque contigo cada año nuevo es el milagro más bonito que he vivido. 🎆',
-      '¡Feliz Año Nuevo, mi reina, mi princesita, mi amor! Por un año más juntos. 💛✨',
+      'Quédate así conmigo, mirando las estrellas y este cielo encendido,\nporque contigo cada año nuevo es el milagro más bonito que he vivido.',
+      '¡Feliz Año Nuevo, mi reina, mi princesita, mi amor! Por un año más juntos.',
     ];
 
     let elapsed = 0;
     let lastVerseIdx = -1;
 
-    ui.showMinigameHUD('🎆 ¡Feliz Año Nuevo! 🎆', 'Contemplando los fuegos artificiales juntos...', () => {
-      exitMinigame('¡Feliz Año Nuevo! Que este año esté lleno de amor y alegría. 🎆💛');
+    ui.showMinigameHUD('¡Feliz Año Nuevo!', 'Contemplando los fuegos artificiales juntos', () => {
+      exitMinigame('¡Feliz Año Nuevo! Que este año esté lleno de amor y alegría.');
     });
 
     active = {
@@ -2485,76 +2621,21 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getWor
       skyColor: 0x070b1a,
       update(dt, time) {
         elapsed += dt;
-
-        // Gentle couple breathing & leaning slightly toward each other
         boy.head.rotation.z = Math.sin(time * 1.1) * 0.04 - 0.05;
         girl.headPivot.rotation.z = Math.sin(time * 1.1 + 0.5) * 0.04 + 0.05;
         boy.visual.position.y = Math.abs(Math.sin(time * 1.8)) * 0.015;
         girl.visual.position.y = Math.abs(Math.sin(time * 1.8 + 0.3)) * 0.015;
 
-        // Spawn rockets smoothly
-        launchTimer -= dt;
-        if (launchTimer <= 0) {
-          launchRocket();
-          if (Math.random() < 0.35) launchRocket();
-          launchTimer = 0.65 + Math.random() * 0.65;
-        }
+        fireworks.update(dt);
 
-        // Update ascending rockets & leave golden sparks
-        for (let i = rockets.length - 1; i >= 0; i--) {
-          const rk = rockets[i];
-          rk.y += rk.vy * dt;
-          spawnParticle(rk.x, rk.y, rk.z, (Math.random() - 0.5) * 0.3, -0.8, (Math.random() - 0.5) * 0.3, 0xffe9a3, 0.32);
-          if (rk.y >= rk.targetY) {
-            explodeRocket(rk);
-            rockets.splice(i, 1);
-          }
-        }
-
-        // Fade sky flash light smoothly
-        if (skyFlash.intensity > 0) {
-          skyFlash.intensity = Math.max(0, skyFlash.intensity - dt * 3.2);
-        }
-
-        // Update GPU particle buffer
-        const posArr = pGeo.attributes.position.array;
-        const colArr = pGeo.attributes.color.array;
-        for (let i = 0; i < MAX_PARTS; i++) {
-          const p = particles[i];
-          if (!p.active) continue;
-          p.age += dt;
-          if (p.age >= p.life) {
-            p.active = false;
-            posArr[i * 3 + 1] = -999;
-            continue;
-          }
-          p.vy -= 2.35 * dt; // gravity
-          p.vx *= 0.985;
-          p.vz *= 0.985;
-          p.x += p.vx * dt;
-          p.y += p.vy * dt;
-          p.z += p.vz * dt;
-          const fade = Math.max(0, 1 - (p.age / p.life));
-          posArr[i * 3] = p.x;
-          posArr[i * 3 + 1] = p.y;
-          posArr[i * 3 + 2] = p.z;
-          colArr[i * 3] = p.r * fade;
-          colArr[i * 3 + 1] = p.g * fade;
-          colArr[i * 3 + 2] = p.b * fade;
-        }
-        pGeo.attributes.position.needsUpdate = true;
-        pGeo.attributes.color.needsUpdate = true;
-
-        // Camera behind the couple looking up at the fireworks sky!
         camera.position.set(Math.sin(time * 0.15) * 0.35, 1.38, 2.35);
         camera.lookAt(0, 4.3, -15);
 
-        // Update second romantic poem verse every 7 seconds
         const vIdx = Math.floor(elapsed / 7.0) % FIREWORKS_POEM.length;
         if (vIdx !== lastVerseIdx) {
           lastVerseIdx = vIdx;
           if (ui.showPoemOverlay) {
-            ui.showPoemOverlay('🎆 Jaspecito te susurra...', FIREWORKS_POEM[vIdx]);
+            ui.showPoemOverlay('Alesito te susurra...', FIREWORKS_POEM[vIdx]);
           }
         }
       }

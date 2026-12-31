@@ -1,4 +1,4 @@
-import { MP_CONFIG } from './mpConfig.js?v=21';
+import { MP_CONFIG } from './mpConfig.js?v=22';
 
 /**
  * Lightweight 2-player real-time sync (Girl & Boy) over Supabase Realtime (Broadcast + Presence)

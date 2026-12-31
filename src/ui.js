@@ -146,6 +146,12 @@ export function createUI({ onJump, onAction, onToggleCycle, onFireworksClick }) 
       .controls-hint { display: none; }
     }
     @media (max-width: 720px) {
+      .pill { padding: 6px 10px; font-size: 12px; }
+      .mp-badge { font-size: 11px; padding: 5px 8px; }
+      .nye-btn { font-size: 12px; padding: 6px 10px; }
+      .poem-overlay { padding: 10px 14px; bottom: calc(10px + env(safe-area-inset-bottom)); }
+      .poem-speaker { font-size: 12px; }
+      .poem-text { font-size: 13.5px; line-height: 1.38; }
       .joystick-zone { width: 150px; height: 150px; left: 12px; bottom: 14px; }
       .joystick-knob { width: 56px; height: 56px; }
       .action-cluster { right: 12px; bottom: 14px; gap: 10px; }
@@ -159,6 +165,12 @@ export function createUI({ onJump, onAction, onToggleCycle, onFireworksClick }) 
     @media (max-height: 540px) {
       .top-bar { top: 6px; left: 8px; right: 8px; }
       .pill { padding: 5px 10px; font-size: 12px; border-radius: 10px; }
+      .right-pills { gap: 4px; }
+      .mp-badge { font-size: 11px; padding: 4px 8px; }
+      .nye-btn { font-size: 11.5px; padding: 5px 9px; }
+      .poem-overlay { padding: 8px 14px; bottom: 6px; width: min(560px, 90vw); border-radius: 12px; }
+      .poem-speaker { font-size: 11px; margin-bottom: 3px; }
+      .poem-text { font-size: 12.5px; line-height: 1.32; }
       .joystick-zone { width: 112px; height: 112px; left: 12px; bottom: 10px; border-width: 2px; }
       .joystick-knob { width: 42px; height: 42px; border-width: 2px; }
       .action-cluster { right: 12px; bottom: 10px; gap: 8px; flex-direction: row; align-items: flex-end; }
@@ -332,13 +344,10 @@ export function createUI({ onJump, onAction, onToggleCycle, onFireworksClick }) 
     <div class="top-bar" id="top-bar">
       <div class="pill controls-hint">Pradera de Ovejitas | WASD/Joystick: Mover | Enter/Accionar: Animalitos | Espacio: Saltar</div>
       <div class="right-pills">
-        <button class="pill nye-btn" id="nye-btn">🎆 Año Nuevo: --:--:--</button>
+        <button class="pill nye-btn" id="nye-btn">Año Nuevo: --:--:--</button>
         <div class="top-btn-row">
-          <div class="pill mp-badge" id="mp-badge">🌸 Solo</div>
-          <div class="pill" id="zone-pill">Pradera</div>
-          <button class="pill fs-btn" id="fs-btn" title="Pantalla Completa">⛶ Pantalla</button>
+          <button class="pill fs-btn" id="fs-btn" title="Pantalla Completa">Pantalla</button>
         </div>
-        <button class="pill cycle-btn" id="cycle-btn">Ciclo: Día</button>
       </div>
     </div>
 
@@ -412,10 +421,7 @@ export function createUI({ onJump, onAction, onToggleCycle, onFireworksClick }) 
 
   const topBar = layer.querySelector('#top-bar');
   const nyeBtn = layer.querySelector('#nye-btn');
-  const mpBadge = layer.querySelector('#mp-badge');
-  const zonePill = layer.querySelector('#zone-pill');
   const fsBtn = layer.querySelector('#fs-btn');
-  const cycleBtn = layer.querySelector('#cycle-btn');
   const poemOverlay = layer.querySelector('#poem-overlay');
   const poemSpeaker = layer.querySelector('#poem-speaker');
   const poemText = layer.querySelector('#poem-text');
@@ -494,7 +500,6 @@ export function createUI({ onJump, onAction, onToggleCycle, onFireworksClick }) 
   btnSaltar.addEventListener('pointerdown', (e) => { e.stopPropagation(); onJump(); });
   btnAccionar.addEventListener('pointerdown', (e) => { e.stopPropagation(); onAction(); });
   promptBanner.addEventListener('click', (e) => { e.stopPropagation(); onAction(); });
-  cycleBtn.addEventListener('click', (e) => { e.stopPropagation(); onToggleCycle(); });
   fsBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     const docEl = document.documentElement;
@@ -516,7 +521,7 @@ export function createUI({ onJump, onAction, onToggleCycle, onFireworksClick }) 
   });
   function showIOSFullscreenTip() {
     modalTitle.textContent = 'Pantalla Completa en iPhone';
-    modalBody.textContent = 'En iPhone, iOS bloquea la pantalla completa directa en el navegador.\n\nPara jugar en pantalla completa real:\n1. Toca el botón Compartir (⬆️) abajo en Safari.\n2. Selecciona «Agregar a inicio».\n3. Abre el ícono «Ovejitas» desde tu pantalla de inicio.';
+    modalBody.textContent = 'En iPhone, iOS bloquea la pantalla completa directa en el navegador.\n\nPara jugar en pantalla completa real:\n1. Toca el botón Compartir abajo en Safari.\n2. Selecciona "Agregar a inicio".\n3. Abre el ícono "Ovejitas" desde tu pantalla de inicio.';
     modalActions.innerHTML = '';
     const ok = document.createElement('button');
     ok.className = 'btn-primary';
@@ -525,9 +530,10 @@ export function createUI({ onJump, onAction, onToggleCycle, onFireworksClick }) 
     modalActions.appendChild(ok);
     modalBackdrop.classList.add('open');
   }
+  // Fullscreen button (with clean iOS instructions)
   const syncFsLabel = () => {
     const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
-    fsBtn.textContent = isFs ? '✕ Salir' : '⛶ Pantalla';
+    fsBtn.textContent = isFs ? 'Salir Pantalla' : 'Pantalla';
   };
   document.addEventListener('fullscreenchange', syncFsLabel);
   document.addEventListener('webkitfullscreenchange', syncFsLabel);
@@ -545,14 +551,14 @@ export function createUI({ onJump, onAction, onToggleCycle, onFireworksClick }) 
   }
   dialogueClose.addEventListener('click', (e) => { e.stopPropagation(); closeDialogue(); });
 
-  // Live New Year's Eve Countdown in Top-Right Corner!
+  // Live New Year's Eve Countdown in Top-Right Corner (clean, no emojis!)
   let nyeReady = new URLSearchParams(window.location.search).get('testNYE') === '1';
   function updateNYECountdown() {
     const now = new Date();
     const isJan1 = now.getMonth() === 0 && now.getDate() === 1;
     if (nyeReady || isJan1) {
       nyeReady = true;
-      nyeBtn.textContent = '🎆 ¡Feliz Año! Presiona aquí';
+      nyeBtn.textContent = '¡Feliz Año! Presiona aquí';
       nyeBtn.classList.add('ready');
       return;
     }
@@ -560,7 +566,7 @@ export function createUI({ onJump, onAction, onToggleCycle, onFireworksClick }) 
     const diffSec = Math.max(0, Math.floor((target - now) / 1000));
     if (diffSec <= 0) {
       nyeReady = true;
-      nyeBtn.textContent = '🎆 ¡Feliz Año! Presiona aquí';
+      nyeBtn.textContent = '¡Feliz Año! Presiona aquí';
       nyeBtn.classList.add('ready');
       return;
     }
@@ -570,7 +576,7 @@ export function createUI({ onJump, onAction, onToggleCycle, onFireworksClick }) 
     const secs = diffSec % 60;
     const pad = (n) => String(n).padStart(2, '0');
     const timeStr = days > 0 ? `${days}d ${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
-    nyeBtn.textContent = `🎆 Año Nuevo: ${timeStr}`;
+    nyeBtn.textContent = `Año Nuevo: ${timeStr}`;
     nyeBtn.classList.remove('ready');
   }
   updateNYECountdown();
@@ -584,14 +590,23 @@ export function createUI({ onJump, onAction, onToggleCycle, onFireworksClick }) 
       const now = new Date();
       const target = new Date(now.getFullYear() + 1, 0, 1, 0, 0, 0);
       const minsLeft = Math.max(1, Math.ceil((target - now) / 60000));
-      modalTitle.textContent = '🎆 Cuenta Regresiva de Año Nuevo';
-      modalBody.textContent = `Aún faltan ${minsLeft} minutos para las 12:00.\n\n¡Apenas sean las 12 este botón cambiará a "¡Feliz Año! Presiona aquí" para ver juntos los fuegos artificiales! ✨`;
+      modalTitle.textContent = 'Cuenta Regresiva de Año Nuevo';
+      modalBody.textContent = `Aún faltan ${minsLeft} minutos para las 12:00.\n\nApenas sean las 12 este botón cambiará a "¡Feliz Año! Presiona aquí" para ver juntos los fuegos artificiales.`;
       modalActions.innerHTML = '';
       const ok = document.createElement('button');
       ok.className = 'btn-primary';
-      ok.textContent = '¡Esperar a las 12!';
+      ok.textContent = 'Esperar a las 12';
       ok.onclick = (ev) => { ev.stopPropagation(); modalBackdrop.classList.remove('open'); };
+      const testBtn = document.createElement('button');
+      testBtn.className = 'btn-secondary';
+      testBtn.textContent = 'Probar Fuegos Artificiales';
+      testBtn.onclick = (ev) => {
+        ev.stopPropagation();
+        modalBackdrop.classList.remove('open');
+        if (onFireworksClick) onFireworksClick();
+      };
       modalActions.appendChild(ok);
+      modalActions.appendChild(testBtn);
       modalBackdrop.classList.add('open');
     }
   });
@@ -607,12 +622,7 @@ export function createUI({ onJump, onAction, onToggleCycle, onFireworksClick }) 
     isDialogueOpen() { return dialogueOpen; },
     isModalOpen() { return modalBackdrop.classList.contains('open'); },
     forceNYEReady() { nyeReady = true; updateNYECountdown(); },
-    setMPStatus(status) {
-      if (status === 'online_2') mpBadge.textContent = '🟢 2 juntos';
-      else if (status === 'online_1') mpBadge.textContent = '🟡 Esperando...';
-      else if (status === 'connecting') mpBadge.textContent = '⏳ Conectando';
-      else mpBadge.textContent = '🌸 Solo';
-    },
+    setMPStatus() {},
     showPoemOverlay(speaker, verse) {
       poemSpeaker.textContent = speaker || '';
       poemText.textContent = verse || '';
@@ -621,11 +631,8 @@ export function createUI({ onJump, onAction, onToggleCycle, onFireworksClick }) 
     hidePoemOverlay() {
       poemOverlay.classList.remove('open');
     },
-    setZoneName(name) { zonePill.textContent = name; },
-    setCycleLabel(labelOrNight) {
-      if (typeof labelOrNight === 'string') cycleBtn.textContent = `Ciclo: ${labelOrNight}`;
-      else cycleBtn.textContent = `Ciclo: ${labelOrNight ? 'Noche' : 'Día'}`;
-    },
+    setZoneName() {},
+    setCycleLabel() {},
     setPrompt(text) {
       if (text) {
         promptBanner.textContent = `[Enter / Accionar] ${text}`;

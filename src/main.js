@@ -1,13 +1,13 @@
 import * as THREE from 'three';
-import { createSkyDome } from './meshHelpers.js?v=21';
-import { createFarmerPlayer, createFarmerBoyPlayer, getBoyPoeticDialogue } from './models.js?v=21';
+import { createSkyDome } from './meshHelpers.js?v=22';
+import { createFarmerPlayer, createFarmerBoyPlayer, getBoyPoeticDialogue } from './models.js?v=22';
 import {
   buildExteriorWorld, buildHouseF1World, buildHouseF2World,
   buildBarnWorld, buildCoopWorld, buildDuckHouseWorld
-} from './worlds.js?v=21';
-import { createUI } from './ui.js?v=21';
-import { createMinigameManager } from './minigames.js?v=21';
-import { createMultiplayer } from './multiplayer.js?v=21';
+} from './worlds.js?v=22';
+import { createUI } from './ui.js?v=22';
+import { createMinigameManager } from './minigames.js?v=22';
+import { createMultiplayer } from './multiplayer.js?v=22';
 
 // --- AUDIO MANAGER (Gesture-safe) ---
 function createAudioManager() {
@@ -176,9 +176,9 @@ const ZONE_LABELS = {
 };
 
 let currentWorld = null;
-let dayCycleT = 0.22; // 0..1 (0.22 = sunny day, 0.78 = night)
-let isNight = false;
-let timeState = 'day'; // 'day' | 'sunset' | 'night'
+let dayCycleT = 0.72; // Always festive starry New Year's Eve night!
+let isNight = true;
+let timeState = 'night';
 let bedroomNightState = 'idle'; // 'idle' | 'walking_to_player' | 'waiting_dialogue' | 'walking_to_bed' | 'in_bed'
 const bedApproachPos = new THREE.Vector3(-3.1, 0, -3.25);
 
@@ -186,12 +186,8 @@ const audio = createAudioManager();
 
 function syncWorldBGM() {
   if (minigames.isActive()) return;
-  const wName = currentWorld ? currentWorld.name : 'exterior';
-  if (wName === 'house_f1' || wName === 'house_f2') {
-    audio.playBGM(isNight ? 'bgm_casa_noche.mp3' : 'bgm_casa.mp3');
-  } else {
-    audio.playBGM(isNight ? 'bgm_principal_noche.mp3' : 'bgm_principal.mp3');
-  }
+  // Christmas Saves the Year (Music Box) plays across the ENTIRE farm map!
+  audio.playBGM('bgm_nye_map.mp3');
 }
 
 // --- ORBIT CAMERA STATE (1:1 Godot: yaw 45 deg, pitch 38 deg, distance 15.5, sensitivity 0.15) ---
@@ -371,6 +367,7 @@ const minigames = createMinigameManager({
   audio,
   camera,
   player,
+  getPlayer: () => player,
   getWorld: () => currentWorld,
   onExitToWorld: () => {
     if (currentWorld) {
@@ -446,20 +443,20 @@ function handleAction() {
     if (act.type === 'party_dance') {
       if (!mp.isPartnerOnline()) {
         ui.showModal(
-          '✨ Centro de la Fiesta ✨',
-          '¿Quieres bailar juntos bajo las luces de Año Nuevo?',
+          'Centro de la Fiesta',
+          '¿Quieres bailar juntos bajo las luces de Año Nuevo?\n\nBailar juntos: 1 / 1',
           [
-            { label: 'Sí, bailar juntos 💛', primary: true, onClick: () => minigames.launchDirect('nye_dance') },
+            { label: 'Sí, bailar juntos', primary: true, onClick: () => minigames.launchDirect('nye_dance') },
             { label: 'Ahora no', primary: false }
           ]
         );
       } else {
         ui.showModal(
-          '✨ Centro de la Fiesta ✨',
-          '¿Quieren bailar juntos bajo las luces de Año Nuevo?\nCuando los dos digan que sí, comenzará el baile especial.',
+          'Centro de la Fiesta',
+          '¿Quieren bailar juntos bajo las luces de Año Nuevo?\nCuando los dos acepten (2 / 2), comenzará el baile especial.',
           [
             {
-              label: 'Sí, bailar juntos 💛',
+              label: 'Sí, bailar juntos',
               primary: true,
               onClick: () => {
                 myDanceVote = true;
@@ -470,8 +467,8 @@ function handleAction() {
                   minigames.launchDirect('nye_dance');
                 } else {
                   ui.showModal(
-                    '✨ Invitación enviada ✨',
-                    'Esperando a que tu pareja acepte bailar juntos...',
+                    'Bailar juntos (1 / 2)',
+                    '1 de 2 intentando entrar al baile.\nEsperando a que tu pareja acepte...',
                     [{ label: 'Cancelar', primary: false, onClick: () => { myDanceVote = false; mp.sendDanceVote(false); } }]
                   );
                 }
@@ -597,39 +594,31 @@ function applyDayNight(forceSync = false) {
   if (currentWorld && currentWorld.name !== 'exterior') {
     skyDome.dome.visible = false;
     scene.fog.density = 0;
-    curBg.setHex(0x241c16);
+    curBg.setHex(0x2a211a);
     scene.background = curBg;
-    hemiLight.color.setHex(0xffe9c8);
-    hemiLight.intensity = isNight ? 0.48 : 0.62;
-    sunLight.color.setHex(0xffe4b8);
-    sunLight.intensity = isNight ? 0.32 : 0.45;
+    hemiLight.color.setHex(0xffefd6);
+    hemiLight.intensity = 0.78;
+    sunLight.color.setHex(0xffe8c2);
+    sunLight.intensity = 0.56;
     sunLight.position.set(8, 16, 8);
     return;
   }
 
+  // Festive Starry Night Exterior: bright, warm & well-lit with all the New Year lights!
   skyDome.dome.visible = true;
-  scene.fog.density = 0.0075;
+  scene.fog.density = 0.0052;
+  sunLight.position.set(10, 19, 10);
+  sunLight.color.setHex(0xd4e4ff);
+  sunLight.intensity = 1.02;
 
-  // Smooth sun/moon arc so shadows move naturally across Day, Tarde & Night!
-  const sunAngle = dayCycleT * Math.PI * 2;
-  sunLight.position.set(
-    Math.cos(sunAngle) * 18,
-    12 + Math.abs(Math.sin(sunAngle)) * 12,
-    12
-  );
+  hemiLight.color.setHex(0x7a98cc);
+  hemiLight.intensity = 0.76;
 
-  // Blend colors: Day -> Sunset (rich orange-gold) -> Night (crisp moonlight blue)
-  sunLight.color.copy(sunDay).lerp(sunSunset, sunsetFactor).lerp(sunNight, nightFactor);
-  sunLight.intensity = THREE.MathUtils.lerp(1.28, 0.95, sunsetFactor) * (1 - nightFactor) + 0.62 * nightFactor;
-
-  hemiLight.color.copy(hemiSkyDay).lerp(hemiSkySunset, sunsetFactor).lerp(hemiSkyNight, nightFactor);
-  hemiLight.intensity = THREE.MathUtils.lerp(0.75, 0.56, sunsetFactor) * (1 - nightFactor) + 0.38 * nightFactor;
-
-  curBg.copy(dayBg).lerp(sunsetBg, sunsetFactor).lerp(nightBg, nightFactor);
+  curBg.setHex(0x101c33);
   scene.background = curBg;
   scene.fog.color.copy(curBg);
-  skyDome.mat.uniforms.uTopColor.value.setHex(0x4a9ee0).lerp(new THREE.Color(0x5a3d6e), sunsetFactor).lerp(new THREE.Color(0x091126), nightFactor);
-  skyDome.mat.uniforms.uHorizonColor.value.setHex(0xcbeeff).lerp(new THREE.Color(0xff9a52), sunsetFactor).lerp(new THREE.Color(0x162642), nightFactor);
+  skyDome.mat.uniforms.uTopColor.value.setHex(0x070e24);
+  skyDome.mat.uniforms.uHorizonColor.value.setHex(0x1f3661);
   skyDome.mat.uniforms.uBottomColor.value.copy(curBg);
 }
 
@@ -675,13 +664,13 @@ function startWithRole(role) {
         ui.hideModal();
         minigames.launchDirect('nye_dance');
       } else if (partnerDanceVote && !minigames.isActive()) {
-        const who = myRole === 'girl' ? 'Jaspecito' : 'Tu princesita';
+        const who = myRole === 'girl' ? 'Alesito' : 'Gabicita';
         ui.showModal(
-          '✨ Invitación a Bailar ✨',
-          `${who} quiere bailar contigo en el Centro de la Fiesta.\n¿Bailamos juntos?`,
+          'Bailar juntos (1 / 2)',
+          `${who} está intentando entrar al baile en el Centro de la Fiesta (1 de 2).\n¿Quieres entrar y bailar juntos?`,
           [
             {
-              label: '¡Sí, bailar juntos! 💛',
+              label: 'Sí, bailar juntos',
               primary: true,
               onClick: () => {
                 myDanceVote = true;
@@ -709,17 +698,17 @@ function startWithRole(role) {
   });
 }
 
-// Ask role on launch (Girl or Boy)
+// Ask role on launch (Gabicita or Alesito)
 const urlRole = new URLSearchParams(window.location.search).get('role');
 if (urlRole === 'girl' || urlRole === 'boy') {
   startWithRole(urlRole);
 } else {
   ui.showModal(
-    '🎆 ¡Feliz Fin de Año en la Pradera! 🎆',
-    'Elige tu personaje para celebrar Año Nuevo juntos.\nSi entran los dos, el Granjerito pasará automáticamente a ser controlado en vivo.',
+    'Feliz Fin de Año en la Pradera',
+    'Elige tu personaje para celebrar Año Nuevo juntos.',
     [
-      { label: '🌸 Soy la Granjerita', primary: true, onClick: () => startWithRole('girl') },
-      { label: '🤠 Soy el Granjerito', primary: true, onClick: () => startWithRole('boy') },
+      { label: 'Soy Gabicita', primary: true, onClick: () => startWithRole('girl') },
+      { label: 'Soy Alesito', primary: true, onClick: () => startWithRole('boy') },
     ]
   );
 }
@@ -735,7 +724,7 @@ function animate(now) {
   lastTime = now;
   const elapsed = now / 1000;
 
-  dayCycleT = (dayCycleT + dt / 240.0) % 1.0;
+  // Keep festive starry night permanently (no automatic daytime switch)
   applyDayNight(false);
 
   let ix = ui.joyVec.x;
