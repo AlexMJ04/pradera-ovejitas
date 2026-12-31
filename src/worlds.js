@@ -14,6 +14,108 @@ function addTrigger(triggers, x, z, radius, label, action) {
   triggers.push({ x, z, radius, label, action });
 }
 
+// =========================================================================
+// NEW YEAR'S EVE DECORATION HELPERS (Lightweight & Festive across ALL maps!)
+// =========================================================================
+const NYE_MATS = {
+  gold: makeEmissiveMat(0xf7cf52, 0xffd24c, 0.45),
+  silver: makeMat(0xe6edf5, 0.25, 0.55),
+  roseGold: makeMat(0xf4a4b8, 0.3, 0.4),
+  champagne: makeMat(0xf7e3a8, 0.28, 0.45),
+  bulbGold: makeEmissiveMat(0xffe787, 0xffcf40, 1.35),
+  bulbWhite: makeEmissiveMat(0xffffff, 0xfff4d6, 1.25),
+  bulbRose: makeEmissiveMat(0xff9ec4, 0xff6fa8, 1.2),
+  bulbBlue: makeEmissiveMat(0x88d8ff, 0x56c2ff, 1.2),
+  wire: makeMat(0x3a2e25, 0.8),
+  bottle: makeMat(0x2d6b3c, 0.25, 0.2),
+  tableCloth: makeMat(0xfaf3e3, 0.85),
+};
+
+function addNYEGarland(parent, p1, p2, count = 7, droop = 0.42) {
+  const bulbs = [NYE_MATS.bulbGold, NYE_MATS.bulbWhite, NYE_MATS.bulbRose, NYE_MATS.bulbBlue];
+  for (let i = 0; i <= count; i++) {
+    const t = i / count;
+    const x = p1[0] + (p2[0] - p1[0]) * t;
+    const y = p1[1] + (p2[1] - p1[1]) * t - Math.sin(t * Math.PI) * droop;
+    const z = p1[2] + (p2[2] - p1[2]) * t;
+    if (i > 0 && i < count) {
+      addSphere(parent, 0.085, [x, y, z], bulbs[i % bulbs.length], [1, 1.15, 1], 7, 6);
+    }
+    if (i < count) {
+      const nt = (i + 1) / count;
+      const nx = p1[0] + (p2[0] - p1[0]) * nt;
+      const ny = p1[1] + (p2[1] - p1[1]) * nt - Math.sin(nt * Math.PI) * droop;
+      const nz = p1[2] + (p2[2] - p1[2]) * nt;
+      const mx = (x + nx) * 0.5;
+      const my = (y + ny) * 0.5;
+      const mz = (z + nz) * 0.5;
+      const len = Math.hypot(nx - x, ny - y, nz - z);
+      const wire = addCylinder(parent, 0.012, 0.012, len, [mx, my, mz], NYE_MATS.wire, [0, 0, 0], 5);
+      wire.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(nx - x, ny - y, nz - z).normalize());
+    }
+  }
+}
+
+function addNYEBalloonCluster(parent, pos, scale = 1.0) {
+  const g = new THREE.Group();
+  g.position.set(pos[0], pos[1], pos[2]);
+  g.scale.setScalar(scale);
+  parent.add(g);
+  const specs = [
+    { off: [-0.22, 1.55, 0.06], mat: NYE_MATS.gold },
+    { off: [0.22, 1.48, -0.05], mat: NYE_MATS.silver },
+    { off: [0.0, 1.78, 0.0], mat: NYE_MATS.roseGold },
+  ];
+  for (const sp of specs) {
+    addSphere(g, 0.21, sp.off, sp.mat, [0.92, 1.15, 0.92], 10, 8);
+    addCylinder(g, 0.008, 0.008, sp.off[1] - 0.2, [sp.off[0] * 0.5, (sp.off[1] - 0.2) * 0.5, sp.off[2] * 0.5], NYE_MATS.wire, [0, 0, 0], 5);
+  }
+  addCylinder(g, 0.09, 0.11, 0.12, [0, 0.06, 0], NYE_MATS.gold);
+}
+
+function addNYEBannerSign(parent, pos, rotDegY, text, width = 3.2, height = 0.72) {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 128;
+  const ctx = c.getContext('2d');
+  const grad = ctx.createLinearGradient(0, 0, 512, 128);
+  grad.addColorStop(0, '#1e1938');
+  grad.addColorStop(0.5, '#2d2252');
+  grad.addColorStop(1, '#1e1938');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 128);
+  ctx.strokeStyle = '#ffd659';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(8, 8, 496, 112);
+  ctx.fillStyle = '#ffe57f';
+  ctx.font = 'bold 42px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 256, 66);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const matFront = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.4, emissive: 0x3b2a10, emissiveIntensity: 0.35 });
+  const grp = new THREE.Group();
+  grp.position.set(pos[0], pos[1], pos[2]);
+  grp.rotation.y = THREE.MathUtils.degToRad(rotDegY);
+  parent.add(grp);
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, 0.12), matFront);
+  grp.add(mesh);
+}
+
+function addNYEToastTable(parent, pos) {
+  const g = new THREE.Group();
+  g.position.set(pos[0], pos[1], pos[2]);
+  parent.add(g);
+  addCylinder(g, 0.52, 0.52, 0.06, [0, 0.72, 0], NYE_MATS.tableCloth, [0, 0, 0], 14);
+  addCylinder(g, 0.08, 0.14, 0.72, [0, 0.36, 0], NYE_MATS.gold);
+  addCylinder(g, 0.06, 0.08, 0.34, [0, 0.92, 0], NYE_MATS.bottle);
+  addCylinder(g, 0.025, 0.04, 0.12, [0, 1.13, 0], NYE_MATS.gold);
+  for (const sx of [-0.22, 0.22]) {
+    addCylinder(g, 0.055, 0.02, 0.12, [sx, 0.87, 0.1], NYE_MATS.champagne);
+    addCylinder(g, 0.014, 0.04, 0.09, [sx, 0.78, 0.1], NYE_MATS.gold);
+  }
+}
+
 function addFenceSegment(parent, colliders, pos, length, rotDegY, matWood, matCap, addCol = true) {
   const fence = new THREE.Group();
   fence.position.set(pos[0], pos[1], pos[2]);
@@ -255,13 +357,57 @@ export function buildExteriorWorld() {
   addSphere(feeder, 0.36, [0.32, 0.57, -0.02], matHay, [1.3, 0.65, 1.0]);
   addCollider(colliders, 3.5, 6.0 + 2.1, 1.95, 0.95);
 
-  // Bell at (0, 0, 2.5) -> sheep_herd & Sign at (0, 0, 10.2) -> sleep_sheep
-  addCylinder(root, 0.08, 0.1, 1.4, [0, 0.7, 2.5], fenceDark);
-  addCylinder(root, 0.16, 0.22, 0.24, [0, 1.4, 2.5], makeMat(0xf0c248, 0.35));
-  addBox(root, [1.1, 0.65, 0.12], [0, 1.05, 10.2], fenceWood);
-  addBox(root, [0.14, 1.0, 0.14], [0, 0.5, 10.2], fenceDark);
-  addTrigger(triggers, 0, 2.5, 2.4, 'Pastoreo de Ovejitas', { type: 'minigame', id: 'sheep_herd' });
-  addTrigger(triggers, 0, 10.2, 2.6, 'Hora de Dormir', { type: 'minigame', id: 'sleep_sheep' });
+  // --- CENTRO DE LA FIESTA DE AÑO NUEVO (Replaces sleep_sheep & sheep_herd!) ---
+  const partyCenter = new THREE.Group();
+  partyCenter.position.set(0, 0, 6.2);
+  root.add(partyCenter);
+
+  // Polished wooden dance floor with glowing golden rim & central star emblem
+  addCylinder(partyCenter, 2.75, 2.85, 0.08, [0, 0.04, 0], makeWoodPlankMat(0x8c5a32, 3, 3), [0, 0, 0], 24);
+  addTorus(partyCenter, 2.68, 2.86, [0, 0.09, 0], NYE_MATS.gold, [0, 0, 0]);
+  addTorus(partyCenter, 1.15, 1.25, [0, 0.09, 0], NYE_MATS.bulbGold, [0, 0, 0]);
+
+  // Monumental New Year's Eve Arch at the entrance of the Party Center (z = 2.5)
+  addCylinder(root, 0.12, 0.14, 3.3, [-2.2, 1.65, 2.5], NYE_MATS.gold);
+  addCylinder(root, 0.12, 0.14, 3.3, [2.2, 1.65, 2.5], NYE_MATS.gold);
+  addBox(root, [4.8, 0.18, 0.22], [0, 3.32, 2.5], NYE_MATS.gold);
+  addNYEBannerSign(root, [0, 3.05, 2.5], 0, '✨ ¡FELIZ AÑO NUEVO! ✨', 3.9, 0.78);
+  addNYEBalloonCluster(root, [-2.55, 0, 2.55], 1.15);
+  addNYEBalloonCluster(root, [2.55, 0, 2.55], 1.15);
+
+  // 4 corner party posts around the dance floor with crossed fairy-light garlands overhead
+  const pPosts = [[-3.1, 3.4], [3.1, 3.4], [-3.1, 9.0], [3.1, 9.0]];
+  for (const [px, pz] of pPosts) {
+    addCylinder(root, 0.08, 0.10, 2.9, [px, 1.45, pz], fenceDark);
+    addSphere(root, 0.16, [px, 2.96, pz], NYE_MATS.bulbGold);
+  }
+  addNYEGarland(root, [-3.1, 2.85, 3.4], [3.1, 2.85, 9.0], 9, 0.55);
+  addNYEGarland(root, [3.1, 2.85, 3.4], [-3.1, 2.85, 9.0], 9, 0.55);
+  addNYEGarland(root, [-3.1, 2.85, 3.4], [3.1, 2.85, 3.4], 7, 0.35);
+  addNYEGarland(root, [-3.1, 2.85, 9.0], [3.1, 2.85, 9.0], 7, 0.35);
+  addNYEBalloonCluster(root, [-3.4, 0, 9.2], 1.05);
+  addNYEBalloonCluster(root, [3.4, 0, 9.2], 1.05);
+  addNYEToastTable(root, [-2.9, 0, 6.2]);
+  addCollider(colliders, -2.9, 6.2, 1.1, 1.1);
+  addNYEBannerSign(root, [0, 1.35, 10.2], 0, '✨ CENTRO DE LA FIESTA ✨', 2.8, 0.58);
+  addCylinder(root, 0.08, 0.09, 1.3, [-1.1, 0.65, 10.2], fenceDark);
+  addCylinder(root, 0.08, 0.09, 1.3, [1.1, 0.65, 10.2], fenceDark);
+  addCollider(colliders, 0, 10.2, 2.5, 0.4);
+
+  // Party Center Dance Trigger!
+  addTrigger(triggers, 0, 6.2, 3.0, 'Centro de la Fiesta (Bailar Juntos)', { type: 'party_dance' });
+
+  // NYE Garlands & Balloons decorating House, Barn, Coop & Duck House exteriors!
+  addNYEGarland(root, [-11.4, 3.4, -5.2], [-4.6, 3.4, -5.2], 9, 0.45);
+  addNYEBalloonCluster(root, [-10.6, 0, -4.5], 1.0);
+  addNYEBalloonCluster(root, [-5.4, 0, -4.5], 1.0);
+  addNYEGarland(root, [2.6, 3.6, -5.5], [10.4, 3.6, -5.5], 9, 0.45);
+  addNYEBalloonCluster(root, [4.2, 0, -4.6], 1.0);
+  addNYEBalloonCluster(root, [8.8, 0, -4.6], 1.0);
+  addNYEGarland(root, [10.4, 2.6, -5.6], [14.6, 2.6, -5.6], 6, 0.32);
+  addNYEBalloonCluster(root, [14.5, 0, -4.8], 0.9);
+  addNYEGarland(root, [-5.2, 2.25, 2.8], [0.0, 2.25, -1.8], 7, 0.4);
+  addNYEGarland(root, [0.0, 2.25, -1.8], [5.2, 2.25, 2.8], 7, 0.4);
 
   // --- 6. HUERTITO at (-12.8, 0, -6.5) + CESTITA at (-10.2, 0, -6.5) ---
   const garden = new THREE.Group();
@@ -377,13 +523,13 @@ export function buildExteriorWorld() {
   const creamSpawns = [[0.5, 5.0], [-4.0, 9.5], [7.0, 10.5], [-12.0, -1.5], [1.5, -1.0]];
 
   pinkSpawns.forEach((p, i) => {
-    const s = createSheep(SHEEP_STYLES.PINK_WINGED, { pos: [p[0], 0, p[1]], name: `Ovejita Rosa`, corralBounds });
+    const s = createSheep(SHEEP_STYLES.PINK_WINGED, { pos: [p[0], 0, p[1]], name: `Ovejita Rosa`, corralBounds, partyHat: true, partyHatIndex: i });
     root.add(s.root);
     sheepList.push(s);
     interactables.push(s);
   });
   creamSpawns.forEach((p, i) => {
-    const s = createSheep(SHEEP_STYLES.CREAM_CROWN, { pos: [p[0], 0, p[1]], name: `Ovejita Hada`, corralBounds });
+    const s = createSheep(SHEEP_STYLES.CREAM_CROWN, { pos: [p[0], 0, p[1]], name: `Ovejita Hada`, corralBounds, partyHat: true, partyHatIndex: i + 5 });
     root.add(s.root);
     sheepList.push(s);
     interactables.push(s);
@@ -485,6 +631,8 @@ export function buildExteriorWorld() {
   addBox(duckHouse, [0.95, 1.25, 0.14], [0.4, 0.62, 1.26], makeMat(0x3a2415, 0.9));
   addBox(duckHouse, [1.12, 0.12, 0.16], [0.4, 1.28, 1.26], matCoopTrim);
   addBox(duckHouse, [0.92, 0.08, 0.95], [0.4, 0.08, 1.72], matCoopTrim, [14, 0, 0]);
+  addNYEGarland(duckHouse, [-1.5, 1.9, 1.3], [1.5, 1.9, 1.3], 5, 0.25);
+  addNYEBalloonCluster(duckHouse, [-1.7, 0, 1.4], 0.85);
   addCollider(colliders, duckHousePos.x, duckHousePos.z, 3.2, 2.7);
   addTrigger(triggers, duckDoorPos.x, duckDoorPos.z + 0.5, 1.6, 'Entrar a la Casita de Patos', {
     type: 'zone', target: 'duck_house', spawn: [0, 0, 3.0]
@@ -803,6 +951,15 @@ export function buildHouseF1World() {
   root.add(boy.root);
   interactables.push(boy);
 
+  // NYE Interior Decorations (House F1)
+  addNYEGarland(root, [-6.5, 3.05, -4.8], [4.4, 3.05, -4.8], 10, 0.35);
+  addNYEGarland(root, [-6.5, 3.05, 0.5], [4.4, 3.05, 0.5], 9, 0.42);
+  addNYEBannerSign(root, [1.2, 2.75, -5.05], 0, '✨ ¡FELIZ AÑO NUEVO! ✨', 3.0, 0.62);
+  addNYEBalloonCluster(root, [-6.0, 0, 4.1], 0.92);
+  addNYEBalloonCluster(root, [3.8, 0, 4.1], 0.92);
+  addCylinder(root, 0.055, 0.075, 0.32, [1.55, 0.98, -2.1], NYE_MATS.bottle);
+  addCylinder(root, 0.05, 0.02, 0.12, [0.85, 0.90, -2.1], NYE_MATS.champagne);
+
   return {
     name: 'house_f1',
     root,
@@ -910,6 +1067,12 @@ export function buildHouseF2World() {
   const boy = createFarmerBoy({ pos: [-2.8, 0, -2.5], yawDeg: 90 });
   root.add(boy.root);
   interactables.push(boy);
+
+  // NYE Interior Decorations (House F2)
+  addNYEGarland(root, [-5.7, 2.95, -4.7], [3.5, 2.95, -4.7], 9, 0.35);
+  addNYEGarland(root, [-5.7, 2.95, 2.0], [3.5, 2.95, 2.0], 8, 0.4);
+  addNYEBalloonCluster(root, [-5.2, 0, -1.0], 0.88);
+  addNYEBalloonCluster(root, [2.8, 0, 3.6], 0.9);
 
   return {
     name: 'house_f2',
@@ -1028,6 +1191,14 @@ export function buildBarnWorld() {
   const boy = createFarmerBoy({ pos: [-1.8, 0, 5.2], yawDeg: -90 });
   root.add(boy.root);
   interactables.push(boy);
+
+  // NYE Interior Decorations (Barn)
+  addNYEGarland(root, [-7.6, 3.9, -5.5], [7.6, 3.9, -5.5], 11, 0.48);
+  addNYEGarland(root, [-7.6, 3.9, 0.0], [7.6, 3.9, 0.0], 11, 0.48);
+  addNYEGarland(root, [-7.6, 3.9, 5.5], [7.6, 3.9, 5.5], 11, 0.48);
+  addNYEBannerSign(root, [0, 3.45, -8.65], 0, '✨ ¡FELIZ AÑO NUEVO! ✨', 3.6, 0.72);
+  addNYEBalloonCluster(root, [-2.0, 0, 7.7], 0.95);
+  addNYEBalloonCluster(root, [2.0, 0, 7.7], 0.95);
 
   return {
     name: 'barn',
@@ -1155,6 +1326,13 @@ export function buildCoopWorld() {
   root.add(boy.root);
   interactables.push(boy);
 
+  // NYE Interior Decorations (Coop)
+  addNYEGarland(root, [-5.6, 2.75, -4.6], [5.6, 2.75, -4.6], 9, 0.35);
+  addNYEGarland(root, [-5.6, 2.75, 1.5], [5.6, 2.75, 1.5], 9, 0.38);
+  addNYEBannerSign(root, [0, 2.45, -4.75], 0, '✨ ¡FELIZ AÑO! ✨', 2.6, 0.56);
+  addNYEBalloonCluster(root, [-2.2, 0, 3.8], 0.85);
+  addNYEBalloonCluster(root, [2.2, 0, 3.8], 0.85);
+
   return {
     name: 'coop',
     root,
@@ -1278,6 +1456,13 @@ export function buildDuckHouseWorld() {
   addTrigger(triggers, 0, 3.8, 1.35, 'Salir a la Pradera', {
     type: 'zone', target: 'exterior', spawn: [-16.4, 0, 7.4]
   });
+
+  // NYE Interior Decorations (Duck House)
+  addNYEGarland(root, [-4.6, 2.55, -4.1], [4.6, 2.55, -4.1], 8, 0.32);
+  addNYEGarland(root, [-4.6, 2.55, 1.2], [4.6, 2.55, 1.2], 8, 0.35);
+  addNYEBannerSign(root, [0, 2.25, -4.25], 0, '✨ ¡FELIZ AÑO! ✨', 2.5, 0.52);
+  addNYEBalloonCluster(root, [-2.0, 0, 3.3], 0.82);
+  addNYEBalloonCluster(root, [2.0, 0, 3.3], 0.82);
 
   return {
     name: 'duck_house',

@@ -4,9 +4,11 @@
   "description": "Pradera de Ovejitas 3D - Juego relajante de granja y minijuegos",
   "scope": "./",
   "start_url": "./index.html",
+  "display": "fullscreen",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#1e331b",
+  "theme_color": "#1e331b"
   "theme_color": "#3a94e8",
   "icons": [
     {

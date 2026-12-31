@@ -2,7 +2,7 @@
  * Responsive HUD, Touch Controls (210x210 Joystick, 140x140 Saltar, 144x120 Accionar),
  * Top-Wide Dialogue Box, Zone/Cycle Pill, Instructions Modal, and Minigame HUD.
  */
-export function createUI({ onJump, onAction, onToggleCycle }) {
+export function createUI({ onJump, onAction, onToggleCycle, onFireworksClick }) {
   const style = document.createElement('style');
   style.textContent = `
     .hud-layer {
@@ -32,6 +32,43 @@ export function createUI({ onJump, onAction, onToggleCycle }) {
       cursor: pointer; transition: transform 0.1s; color: #fff;
     }
     .cycle-btn:active, .fs-btn:active { transform: scale(0.95); }
+    .nye-btn {
+      cursor: pointer; color: #ffe787; font-weight: 800;
+      border-color: rgba(255, 214, 89, 0.78);
+      background: linear-gradient(135deg, rgba(36, 26, 62, 0.92), rgba(56, 38, 86, 0.92));
+      transition: transform 0.12s, box-shadow 0.2s;
+    }
+    .nye-btn.ready {
+      background: linear-gradient(135deg, #ffd659, #ff9f43);
+      color: #291805; border-color: #fff3b0;
+      animation: nyePulse 1.2s infinite alternate;
+    }
+    @keyframes nyePulse {
+      from { transform: scale(1); box-shadow: 0 0 10px rgba(255, 214, 89, 0.6); }
+      to { transform: scale(1.05); box-shadow: 0 0 22px rgba(255, 214, 89, 0.95); }
+    }
+    .mp-badge { font-size: 12px; padding: 6px 10px; opacity: 0.92; }
+
+    /* Romantic Poem Overlay for Dance & Fireworks cinematics */
+    .poem-overlay {
+      position: fixed; bottom: calc(18px + env(safe-area-inset-bottom)); left: 50%;
+      transform: translateX(-50%);
+      width: min(680px, 92vw);
+      background: linear-gradient(180deg, rgba(22, 17, 38, 0.88), rgba(14, 11, 26, 0.92));
+      border: 2px solid rgba(255, 218, 112, 0.72);
+      border-radius: 18px; padding: 14px 22px; text-align: center;
+      z-index: 46; pointer-events: none; display: none;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.55);
+      backdrop-filter: blur(6px);
+    }
+    .poem-overlay.open { display: block; }
+    .poem-speaker {
+      color: #ffe07d; font-size: 13px; font-weight: 800; letter-spacing: 0.4px; margin-bottom: 6px;
+    }
+    .poem-text {
+      color: #fff8eb; font-size: clamp(14px, 2.4vw, 18px); line-height: 1.48;
+      font-style: italic; white-space: pre-line; text-shadow: 0 1px 4px rgba(0,0,0,0.6);
+    }
     .top-bar.hidden-by-mg { opacity: 0; pointer-events: none; }
 
     /* Top-wide dialogue box so it NEVER blocks the animal being viewed */
@@ -295,7 +332,9 @@ export function createUI({ onJump, onAction, onToggleCycle }) {
     <div class="top-bar" id="top-bar">
       <div class="pill controls-hint">Pradera de Ovejitas | WASD/Joystick: Mover | Enter/Accionar: Animalitos | Espacio: Saltar</div>
       <div class="right-pills">
+        <button class="pill nye-btn" id="nye-btn">🎆 Año Nuevo: --:--:--</button>
         <div class="top-btn-row">
+          <div class="pill mp-badge" id="mp-badge">🌸 Solo</div>
           <div class="pill" id="zone-pill">Pradera</div>
           <button class="pill fs-btn" id="fs-btn" title="Pantalla Completa">⛶ Pantalla</button>
         </div>
@@ -362,14 +401,24 @@ export function createUI({ onJump, onAction, onToggleCycle }) {
       </div>
     </div>
 
+    <div class="poem-overlay" id="poem-overlay">
+      <div class="poem-speaker" id="poem-speaker"></div>
+      <div class="poem-text" id="poem-text"></div>
+    </div>
+
     <div class="fade-curtain" id="fade-curtain"></div>
   `;
   document.body.appendChild(layer);
 
   const topBar = layer.querySelector('#top-bar');
+  const nyeBtn = layer.querySelector('#nye-btn');
+  const mpBadge = layer.querySelector('#mp-badge');
   const zonePill = layer.querySelector('#zone-pill');
   const fsBtn = layer.querySelector('#fs-btn');
   const cycleBtn = layer.querySelector('#cycle-btn');
+  const poemOverlay = layer.querySelector('#poem-overlay');
+  const poemSpeaker = layer.querySelector('#poem-speaker');
+  const poemText = layer.querySelector('#poem-text');
   const dialogueBox = layer.querySelector('#dialogue-box');
   const dialogueName = layer.querySelector('#dialogue-name');
   const dialogueText = layer.querySelector('#dialogue-text');
@@ -496,6 +545,57 @@ export function createUI({ onJump, onAction, onToggleCycle }) {
   }
   dialogueClose.addEventListener('click', (e) => { e.stopPropagation(); closeDialogue(); });
 
+  // Live New Year's Eve Countdown in Top-Right Corner!
+  let nyeReady = new URLSearchParams(window.location.search).get('testNYE') === '1';
+  function updateNYECountdown() {
+    const now = new Date();
+    const isJan1 = now.getMonth() === 0 && now.getDate() === 1;
+    if (nyeReady || isJan1) {
+      nyeReady = true;
+      nyeBtn.textContent = '🎆 ¡Feliz Año! Presiona aquí';
+      nyeBtn.classList.add('ready');
+      return;
+    }
+    const target = new Date(now.getFullYear() + 1, 0, 1, 0, 0, 0);
+    const diffSec = Math.max(0, Math.floor((target - now) / 1000));
+    if (diffSec <= 0) {
+      nyeReady = true;
+      nyeBtn.textContent = '🎆 ¡Feliz Año! Presiona aquí';
+      nyeBtn.classList.add('ready');
+      return;
+    }
+    const days = Math.floor(diffSec / 86400);
+    const hrs = Math.floor((diffSec % 86400) / 3600);
+    const mins = Math.floor((diffSec % 3600) / 60);
+    const secs = diffSec % 60;
+    const pad = (n) => String(n).padStart(2, '0');
+    const timeStr = days > 0 ? `${days}d ${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+    nyeBtn.textContent = `🎆 Año Nuevo: ${timeStr}`;
+    nyeBtn.classList.remove('ready');
+  }
+  updateNYECountdown();
+  setInterval(updateNYECountdown, 1000);
+
+  nyeBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (nyeReady) {
+      if (onFireworksClick) onFireworksClick();
+    } else {
+      const now = new Date();
+      const target = new Date(now.getFullYear() + 1, 0, 1, 0, 0, 0);
+      const minsLeft = Math.max(1, Math.ceil((target - now) / 60000));
+      modalTitle.textContent = '🎆 Cuenta Regresiva de Año Nuevo';
+      modalBody.textContent = `Aún faltan ${minsLeft} minutos para las 12:00.\n\n¡Apenas sean las 12 este botón cambiará a "¡Feliz Año! Presiona aquí" para ver juntos los fuegos artificiales! ✨`;
+      modalActions.innerHTML = '';
+      const ok = document.createElement('button');
+      ok.className = 'btn-primary';
+      ok.textContent = '¡Esperar a las 12!';
+      ok.onclick = (ev) => { ev.stopPropagation(); modalBackdrop.classList.remove('open'); };
+      modalActions.appendChild(ok);
+      modalBackdrop.classList.add('open');
+    }
+  });
+
   return {
     joyVec,
     guitarLanesBox,
@@ -506,6 +606,21 @@ export function createUI({ onJump, onAction, onToggleCycle }) {
     tvCanvas,
     isDialogueOpen() { return dialogueOpen; },
     isModalOpen() { return modalBackdrop.classList.contains('open'); },
+    forceNYEReady() { nyeReady = true; updateNYECountdown(); },
+    setMPStatus(status) {
+      if (status === 'online_2') mpBadge.textContent = '🟢 2 juntos';
+      else if (status === 'online_1') mpBadge.textContent = '🟡 Esperando...';
+      else if (status === 'connecting') mpBadge.textContent = '⏳ Conectando';
+      else mpBadge.textContent = '🌸 Solo';
+    },
+    showPoemOverlay(speaker, verse) {
+      poemSpeaker.textContent = speaker || '';
+      poemText.textContent = verse || '';
+      poemOverlay.classList.add('open');
+    },
+    hidePoemOverlay() {
+      poemOverlay.classList.remove('open');
+    },
     setZoneName(name) { zonePill.textContent = name; },
     setCycleLabel(labelOrNight) {
       if (typeof labelOrNight === 'string') cycleBtn.textContent = `Ciclo: ${labelOrNight}`;

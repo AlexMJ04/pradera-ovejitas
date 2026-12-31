@@ -194,6 +194,35 @@ export function createFarmerPlayer() {
         this.onGround = false;
       }
     },
+    applyRemoteState(x, y, z, yaw, moving, dt) {
+      this.pos.x += (x - this.pos.x) * Math.min(1, dt * 14);
+      this.pos.y += (y - this.pos.y) * Math.min(1, dt * 14);
+      this.pos.z += (z - this.pos.z) * Math.min(1, dt * 14);
+      let diff = yaw - this.facingYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.facingYaw += diff * Math.min(1, dt * 14);
+      visual.rotation.y = this.facingYaw;
+      if (moving) {
+        this.walkTime += dt * 11;
+        const swing = Math.sin(this.walkTime) * 0.55;
+        leftLegPivot.rotation.x = swing;
+        rightLegPivot.rotation.x = -swing;
+        leftArmPivot.rotation.x = -swing * 0.7;
+        rightArmPivot.rotation.x = swing * 0.7;
+        visual.position.y = Math.abs(Math.sin(this.walkTime)) * 0.05;
+        headPivot.rotation.z = Math.sin(this.walkTime * 0.5) * 0.04;
+      } else {
+        this.idleTime += dt;
+        leftLegPivot.rotation.x *= 0.82;
+        rightLegPivot.rotation.x *= 0.82;
+        leftArmPivot.rotation.x *= 0.82;
+        rightArmPivot.rotation.x *= 0.82;
+        const beat = (this.idleTime * 116) / 60;
+        visual.position.y = Math.abs(Math.sin(beat * Math.PI)) * 0.03;
+        headPivot.rotation.z = Math.sin(beat * Math.PI * 0.5) * 0.05;
+      }
+    },
     update(dt, moveDir, colliders, bounds) {
       if (this.climbingStairs) return;
 
@@ -416,6 +445,50 @@ export function createSheep(style = SHEEP_STYLES.PINK_WINGED, opts = {}) {
   const initYaw = opts.initialYawDeg ? THREE.MathUtils.degToRad(opts.initialYawDeg) : Math.random() * Math.PI * 2;
   visual.rotation.y = initYaw;
 
+  // New Year's Eve dotted party hat for exterior sheep!
+  const SHEEP_NYE_MEMES = [
+    '¡Beee~! No me digas que ya es Año Nuevo, todavía ni termino mi siesta. ¡Feliz Año Nuevo!',
+    '¡Beee~! Me puse mi gorrito de puntitos elegante solo por esta noche. ¡Feliz Año Nuevo!',
+    '¡Beee~! A las 12 no me busquen, voy a comer 12 briznas de heno. ¡Feliz Año Nuevo!',
+    '¡Beee~! Este año mi propósito es saltar la cerca sin tropezarme. ¡Feliz Año Nuevo!',
+    '¡Beee~! Modo fiesta activado, traigan el juguito de manzana. ¡Feliz Año Nuevo!',
+    '¡Beee~! Si pestañeas te pierdes los fuegos artificiales, humano. ¡Feliz Año Nuevo!',
+    '¡Beee~! ¿Otra vez Año Nuevo? Qué rápido pasa el tiempo en la pradera. ¡Feliz Año Nuevo!',
+    '¡Beee~! Soy oficialmente la ovejita más fachera del 2027. ¡Feliz Año Nuevo!',
+    '¡Beee~! Prometo no quedarme atascada en el laguito este año. ¡Feliz Año Nuevo!',
+    '¡Beee~! ¡Baila en el Centro de la Fiesta, que yo aplaudo con las pezuñas! ¡Feliz Año Nuevo!',
+  ];
+  if (opts.partyHat) {
+    const hatColors = [0xff5d8f, 0x3fa9f5, 0xf7c948, 0x9b6bff, 0x45d18c];
+    const dotColors = [0xffffff, 0xffe45e, 0xff8fab, 0x7ae7ff];
+    const baseIdx = (opts.partyHatIndex || 0) % hatColors.length;
+    const coneMat = makeMat(hatColors[baseIdx], 0.52);
+    const dotMat = makeMat(dotColors[(baseIdx + 1) % dotColors.length], 0.35);
+    const pomMat = makeEmissiveMat(0xffe77a, 0xffd23f, 0.45);
+    const hatGroup = new THREE.Group();
+    if (isPink) {
+      hatGroup.position.set(0, 0.72, 0.30);
+      hatGroup.rotation.set(THREE.MathUtils.degToRad(16), 0, THREE.MathUtils.degToRad(-8));
+    } else {
+      hatGroup.position.set(0.06, 1.06, 0.14);
+      hatGroup.rotation.set(THREE.MathUtils.degToRad(14), 0, THREE.MathUtils.degToRad(-12));
+    }
+    visual.add(hatGroup);
+    addCylinder(hatGroup, 0.012, 0.145, 0.34, [0, 0.17, 0], coneMat, [0, 0, 0], 14);
+    addTorus(hatGroup, 0.13, 0.155, [0, 0.01, 0], pomMat, [0, 0, 0]);
+    addSphere(hatGroup, 0.048, [0, 0.355, 0], pomMat, [1, 1, 1], 8, 6);
+    // Polka dots around the cone
+    for (let d = 0; d < 6; d++) {
+      const a = (d / 6) * Math.PI * 2;
+      const h = d % 2 === 0 ? 0.11 : 0.21;
+      const rad = d % 2 === 0 ? 0.105 : 0.068;
+      addSphere(hatGroup, 0.022, [Math.cos(a) * rad, h, Math.sin(a) * rad], dotMat, [1, 1, 1], 6, 6);
+    }
+  }
+  const nyeDialogue = opts.partyHat
+    ? SHEEP_NYE_MEMES[(opts.partyHatIndex || 0) % SHEEP_NYE_MEMES.length]
+    : (opts.dialogue || '¡Beee~!');
+
   return {
     root,
     visual,
@@ -424,8 +497,8 @@ export function createSheep(style = SHEEP_STYLES.PINK_WINGED, opts = {}) {
     isAnimal: true,
     species: 'SHEEP',
     animalName: opts.name || (isPink ? 'Ovejita Rosa' : 'Ovejita Hada'),
-    dialogue: opts.dialogue || '¡Beee~!',
-    sleepDialogue: opts.stayPosed ? 'Oh, son dos ovejitas durmiendo...' : '¡Beee~!',
+    dialogue: nyeDialogue,
+    sleepDialogue: opts.stayPosed ? 'Oh, son dos ovejitas durmiendo... ¡Feliz Año Nuevo!' : nyeDialogue,
     focusHeight: opts.stayPosed ? 0.45 : 0.5,
     sfx: 'sheep',
     pos: root.position,
@@ -1296,6 +1369,140 @@ export function createFarmerBoy(opts = {}) {
       }
       visual.position.y = Math.abs(Math.sin(this.idleTime * 2.4)) * 0.022;
       head.rotation.z = Math.sin(this.idleTime * 1.5) * 0.04;
+    }
+  };
+}
+
+/**
+ * Playable Chibi Farmer Boy (same controls & API as createFarmerPlayer so Player 2 can play as him!).
+ */
+export function createFarmerBoyPlayer() {
+  const npc = createFarmerBoy({ pos: [0, 0, 0], yawDeg: 0 });
+  const { root, visual, leftLeg, rightLeg, leftArm, rightArm, head } = npc;
+
+  // Held wooden bucket (for barn feed / garden minigames if boy plays them too)
+  const heldBucket = new THREE.Group();
+  heldBucket.position.set(0, 0.56, 0.34);
+  heldBucket.visible = false;
+  visual.add(heldBucket);
+  const bucketWood = makeWoodPlankMat(0x8e5d38, 1, 1);
+  const bucketMetal = makeMat(0x707882, 0.4, 0.7);
+  addCylinder(heldBucket, 0.14, 0.11, 0.22, [0, 0, 0], bucketWood);
+  addTorus(heldBucket, 0.132, 0.148, [0, 0.06, 0], bucketMetal, [90, 0, 0]);
+  const bucketWater = addCylinder(heldBucket, 0.12, 0.12, 0.03, [0, 0.08, 0], makeMat(0x4ab5f2, 0.1));
+  const bucketHay = new THREE.Group();
+  addBox(bucketHay, [0.16, 0.12, 0.16], [0, 0.10, 0], makeHayMat(0xebc646, 1), [12, 20, 8]);
+  heldBucket.add(bucketHay);
+  const bucketApple = new THREE.Group();
+  addSphere(bucketApple, 0.075, [0, 0.11, 0], makeMat(0xe03232, 0.35));
+  heldBucket.add(bucketApple);
+
+  return {
+    root,
+    visual,
+    pos: root.position,
+    velY: 0,
+    onGround: true,
+    walkTime: 0,
+    idleTime: 0,
+    facingYaw: 0,
+    climbingStairs: false,
+    carriedItem: '',
+    leftLegPivot: leftLeg,
+    rightLegPivot: rightLeg,
+    leftArmPivot: leftArm,
+    rightArmPivot: rightArm,
+    headPivot: head,
+    heldBucket,
+    setCarriedItem(item) {
+      this.carriedItem = item || '';
+      heldBucket.visible = !!this.carriedItem;
+      bucketWater.visible = item === 'agua';
+      bucketHay.visible = item === 'heno';
+      bucketApple.visible = item === 'manzana';
+    },
+    jump() {
+      if (this.onGround && !this.climbingStairs) {
+        this.velY = 6.2;
+        this.onGround = false;
+      }
+    },
+    applyRemoteState(x, y, z, yaw, moving, dt) {
+      this.pos.x += (x - this.pos.x) * Math.min(1, dt * 14);
+      this.pos.y += (y - this.pos.y) * Math.min(1, dt * 14);
+      this.pos.z += (z - this.pos.z) * Math.min(1, dt * 14);
+      let diff = yaw - this.facingYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.facingYaw += diff * Math.min(1, dt * 14);
+      visual.rotation.y = this.facingYaw;
+      if (moving) {
+        this.walkTime += dt * 11;
+        const sw = Math.sin(this.walkTime) * 0.55;
+        leftLeg.rotation.x = sw;
+        rightLeg.rotation.x = -sw;
+        leftArm.rotation.x = -sw * 0.7;
+        rightArm.rotation.x = sw * 0.7;
+        visual.position.y = Math.abs(Math.sin(this.walkTime)) * 0.045;
+      } else {
+        this.idleTime += dt;
+        leftLeg.rotation.x *= 0.85;
+        rightLeg.rotation.x *= 0.85;
+        leftArm.rotation.x *= 0.85;
+        rightArm.rotation.x *= 0.85;
+        visual.position.y = Math.abs(Math.sin(this.idleTime * 2.4)) * 0.022;
+      }
+    },
+    update(dt, moveDir, colliders, bounds) {
+      if (this.climbingStairs) return;
+      const speed = 5.4;
+      const moving = moveDir && moveDir.lengthSq() > 0.001;
+      if (moving) {
+        const stepX = moveDir.x * speed * dt;
+        const stepZ = moveDir.z * speed * dt;
+        this.pos.x += stepX;
+        this.pos.z += stepZ;
+        const targetYaw = Math.atan2(moveDir.x, moveDir.z);
+        let diff = targetYaw - this.facingYaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        this.facingYaw += diff * Math.min(1, dt * 12);
+        visual.rotation.y = this.facingYaw;
+        this.walkTime += dt * 11;
+        const sw = Math.sin(this.walkTime) * 0.55;
+        leftLeg.rotation.x = sw;
+        rightLeg.rotation.x = -sw;
+        leftArm.rotation.x = this.carriedItem ? -0.95 : -sw * 0.7;
+        rightArm.rotation.x = this.carriedItem ? -0.95 : sw * 0.7;
+        visual.position.y = Math.abs(Math.sin(this.walkTime)) * 0.045;
+      } else {
+        this.idleTime += dt;
+        leftLeg.rotation.x *= 0.85;
+        rightLeg.rotation.x *= 0.85;
+        leftArm.rotation.x = this.carriedItem ? -0.95 : leftArm.rotation.x * 0.85;
+        rightArm.rotation.x = this.carriedItem ? -0.95 : rightArm.rotation.x * 0.85;
+        visual.position.y = Math.abs(Math.sin(this.idleTime * 2.4)) * 0.022;
+        head.rotation.z = Math.sin(this.idleTime * 1.5) * 0.04;
+      }
+
+      if (!this.onGround) {
+        this.velY -= 16.0 * dt;
+        this.pos.y += this.velY * dt;
+        if (this.pos.y <= 0) {
+          this.pos.y = 0;
+          this.velY = 0;
+          this.onGround = true;
+        }
+      }
+      if (colliders && colliders.length) {
+        const res = resolvePointCircle(this.pos.x, this.pos.z, 0.34, colliders);
+        this.pos.x = res.x;
+        this.pos.z = res.z;
+      }
+      if (bounds) {
+        this.pos.x = Math.max(bounds.minX, Math.min(bounds.maxX, this.pos.x));
+        this.pos.z = Math.max(bounds.minZ, Math.min(bounds.maxZ, this.pos.z));
+      }
     }
   };
 }

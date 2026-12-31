@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pradera-ovejitas-v20';
+const CACHE_NAME = 'pradera-ovejitas-v21';
 
 const CORE_ASSETS = [
   './',
@@ -13,6 +13,8 @@ const CORE_ASSETS = [
   './src/worlds.js',
   './src/ui.js',
   './src/minigames.js',
+  './src/mpConfig.js',
+  './src/multiplayer.js',
 ];
 
 const AUDIO_ASSETS = [

@@ -1,12 +1,13 @@
 import * as THREE from 'three';
-import { createSkyDome } from './meshHelpers.js?v=20';
-import { createFarmerPlayer, getBoyPoeticDialogue } from './models.js?v=20';
+import { createSkyDome } from './meshHelpers.js?v=21';
+import { createFarmerPlayer, createFarmerBoyPlayer, getBoyPoeticDialogue } from './models.js?v=21';
 import {
   buildExteriorWorld, buildHouseF1World, buildHouseF2World,
   buildBarnWorld, buildCoopWorld, buildDuckHouseWorld
-} from './worlds.js?v=20';
-import { createUI } from './ui.js?v=20';
-import { createMinigameManager } from './minigames.js?v=20';
+} from './worlds.js?v=21';
+import { createUI } from './ui.js?v=21';
+import { createMinigameManager } from './minigames.js?v=21';
+import { createMultiplayer } from './multiplayer.js?v=21';
 
 // --- AUDIO MANAGER (Gesture-safe) ---
 function createAudioManager() {
@@ -132,9 +133,29 @@ window.addEventListener('resize', handleResize);
 window.addEventListener('orientationchange', () => setTimeout(handleResize, 120));
 if (window.visualViewport) window.visualViewport.addEventListener('resize', handleResize);
 
-// --- PLAYER & WORLDS ---
-const player = createFarmerPlayer();
-scene.add(player.root);
+// --- PLAYER, REMOTE PARTNER & WORLDS ---
+const girlAvatar = createFarmerPlayer();
+const boyAvatar = createFarmerBoyPlayer();
+let player = girlAvatar;
+let remoteAvatar = boyAvatar;
+remoteAvatar.root.visible = false;
+scene.add(girlAvatar.root, boyAvatar.root);
+
+let myRole = 'girl'; // 'girl' | 'boy'
+let remoteState = { zone: 'exterior', x: -5.5, y: 0, z: 1.4, yaw: 0, moving: false };
+let myDanceVote = false;
+let partnerDanceVote = false;
+const mp = createMultiplayer();
+
+function syncBoyNPCVisibility() {
+  // Whenever the boy is controlled by a real player (either locally or remotely), hide the boy NPC!
+  const boyIsRealPlayer = (myRole === 'boy') || mp.isPartnerOnline();
+  for (const w of Object.values(worlds)) {
+    if (w && w.boy && w.boy.root) {
+      w.boy.root.visible = !boyIsRealPlayer;
+    }
+  }
+}
 
 const worlds = {
   exterior: buildExteriorWorld(),
@@ -215,6 +236,7 @@ function enterZone(name, spawn = [-3.0, 0, 1.4]) {
 const keys = new Set();
 window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
+  if (k === 'f9') { ui.forceNYEReady(); return; }
   keys.add(k);
   if (minigames.isActive()) {
     minigames.onKeyDown(k);
@@ -335,6 +357,11 @@ const ui = createUI({
     else if (timeState === 'sunset') dayCycleT = 0.72;
     else dayCycleT = 0.22;
     applyDayNight(true);
+  },
+  onFireworksClick: () => {
+    if (minigames.isActive()) return;
+    if (mp.isPartnerOnline()) mp.sendFireworksTrigger();
+    minigames.launchDirect('nye_fireworks');
   }
 });
 
@@ -413,6 +440,46 @@ function handleAction() {
           applyDayNight(true);
           ui.showDialogue('Camita', '¡Dormiste muy bien! Ya amaneció en la pradera.');
         });
+      }
+      return;
+    }
+    if (act.type === 'party_dance') {
+      if (!mp.isPartnerOnline()) {
+        ui.showModal(
+          '✨ Centro de la Fiesta ✨',
+          '¿Quieres bailar juntos bajo las luces de Año Nuevo?',
+          [
+            { label: 'Sí, bailar juntos 💛', primary: true, onClick: () => minigames.launchDirect('nye_dance') },
+            { label: 'Ahora no', primary: false }
+          ]
+        );
+      } else {
+        ui.showModal(
+          '✨ Centro de la Fiesta ✨',
+          '¿Quieren bailar juntos bajo las luces de Año Nuevo?\nCuando los dos digan que sí, comenzará el baile especial.',
+          [
+            {
+              label: 'Sí, bailar juntos 💛',
+              primary: true,
+              onClick: () => {
+                myDanceVote = true;
+                mp.sendDanceVote(true);
+                if (partnerDanceVote) {
+                  myDanceVote = false;
+                  partnerDanceVote = false;
+                  minigames.launchDirect('nye_dance');
+                } else {
+                  ui.showModal(
+                    '✨ Invitación enviada ✨',
+                    'Esperando a que tu pareja acepte bailar juntos...',
+                    [{ label: 'Cancelar', primary: false, onClick: () => { myDanceVote = false; mp.sendDanceVote(false); } }]
+                  );
+                }
+              }
+            },
+            { label: 'Ahora no', primary: false, onClick: () => { myDanceVote = false; mp.sendDanceVote(false); } }
+          ]
+        );
       }
       return;
     }
@@ -496,8 +563,8 @@ function applyDayNight(forceSync = false) {
 
   if (minigames.isActive() && minigames.getSkyColor() !== null) {
     const mgId = minigames.getActiveId();
-    if (mgId === 'sleep_sheep') {
-      // Cozy starry night with clear silver-blue moonlight so grass, fence & sheep shine clearly!
+    if (mgId === 'sleep_sheep' || mgId === 'nye_dance' || mgId === 'nye_fireworks') {
+      // Cozy starry night with clear silver-blue moonlight so grass, fence, dance & fireworks shine clearly!
       skyDome.dome.visible = false;
       scene.fog.density = 0;
       sunLight.color.setHex(0xb8d0ff);
@@ -566,11 +633,96 @@ function applyDayNight(forceSync = false) {
   skyDome.mat.uniforms.uBottomColor.value.copy(curBg);
 }
 
-// --- START GAME (exact Godot spawn: (-3.0, 0.0, 1.4)) ---
+// --- START GAME & MULTIPLAYER ROLE PICKER ---
 enterZone('exterior', [-3.0, 0.0, 1.4]);
 applyDayNight(true);
-// Position camera immediately so frame 1 is exact
 updateOrbitCamera(1.0);
+
+function startWithRole(role) {
+  myRole = role;
+  if (role === 'boy') {
+    player = boyAvatar;
+    remoteAvatar = girlAvatar;
+    player.pos.set(-5.2, 0, 1.4);
+  } else {
+    player = girlAvatar;
+    remoteAvatar = boyAvatar;
+    player.pos.set(-3.0, 0, 1.4);
+  }
+  player.root.visible = true;
+  remoteAvatar.root.visible = false;
+  syncBoyNPCVisibility();
+
+  mp.connect({
+    role,
+    onStatus: (st) => ui.setMPStatus(st),
+    onPartnerJoin: () => {
+      syncBoyNPCVisibility();
+    },
+    onPartnerLeave: () => {
+      remoteAvatar.root.visible = false;
+      partnerDanceVote = false;
+      syncBoyNPCVisibility();
+    },
+    onPartnerPos: (payload) => {
+      remoteState = payload;
+    },
+    onDanceVote: ({ accepted }) => {
+      partnerDanceVote = !!accepted;
+      if (partnerDanceVote && myDanceVote) {
+        myDanceVote = false;
+        partnerDanceVote = false;
+        ui.hideModal();
+        minigames.launchDirect('nye_dance');
+      } else if (partnerDanceVote && !minigames.isActive()) {
+        const who = myRole === 'girl' ? 'Jaspecito' : 'Tu princesita';
+        ui.showModal(
+          '✨ Invitación a Bailar ✨',
+          `${who} quiere bailar contigo en el Centro de la Fiesta.\n¿Bailamos juntos?`,
+          [
+            {
+              label: '¡Sí, bailar juntos! 💛',
+              primary: true,
+              onClick: () => {
+                myDanceVote = true;
+                mp.sendDanceVote(true);
+                myDanceVote = false;
+                partnerDanceVote = false;
+                minigames.launchDirect('nye_dance');
+              }
+            },
+            {
+              label: 'Ahora no',
+              primary: false,
+              onClick: () => { myDanceVote = false; partnerDanceVote = false; mp.sendDanceVote(false); }
+            }
+          ]
+        );
+      }
+    },
+    onFireworksTrigger: () => {
+      if (!minigames.isActive()) {
+        ui.hideModal();
+        minigames.launchDirect('nye_fireworks');
+      }
+    }
+  });
+}
+
+// Ask role on launch (Girl or Boy)
+const urlRole = new URLSearchParams(window.location.search).get('role');
+if (urlRole === 'girl' || urlRole === 'boy') {
+  startWithRole(urlRole);
+} else {
+  ui.showModal(
+    '🎆 ¡Feliz Fin de Año en la Pradera! 🎆',
+    'Elige tu personaje para celebrar Año Nuevo juntos.\nSi entran los dos, el Granjerito pasará automáticamente a ser controlado en vivo.',
+    [
+      { label: '🌸 Soy la Granjerita', primary: true, onClick: () => startWithRole('girl') },
+      { label: '🤠 Soy el Granjerito', primary: true, onClick: () => startWithRole('boy') },
+    ]
+  );
+}
 
 let lastTime = performance.now();
 const moveVec = new THREE.Vector3();
@@ -606,6 +758,8 @@ function animate(now) {
 
   if (minigames.isActive()) {
     ui.setPrompt('');
+    remoteAvatar.root.visible = false;
+    if (minigames.isCustomCamera()) player.root.visible = false;
     minigames.update(dt, elapsed, moveVec);
     if (!minigames.isCustomCamera() && currentWorld) {
       currentWorld.update(dt, elapsed, player.pos);
@@ -615,6 +769,15 @@ function animate(now) {
   } else if (currentWorld) {
     if (!ui.isDialogueOpen() && !ui.isModalOpen()) {
       player.update(dt, moveVec, currentWorld.colliders, currentWorld.bounds);
+      // Broadcast our live position to partner (~15Hz)
+      mp.sendPos({
+        zone: currentWorld.name,
+        x: player.pos.x,
+        y: player.pos.y,
+        z: player.pos.z,
+        yaw: player.facingYaw,
+        moving: moveVec.lengthSq() > 0.001,
+      });
       // Physical collision with exterior sheep (circle-circle push-out)
       if (currentWorld.sheepList) {
         for (const s of currentWorld.sheepList) {
@@ -629,8 +792,8 @@ function animate(now) {
           }
         }
       }
-      // Physical collision with Jaspecito (cannot walk through him!)
-      if (currentWorld.boy && !currentWorld.boy.lyingInBed) {
+      // Physical collision with Jaspecito NPC (only when visible as NPC!)
+      if (currentWorld.boy && currentWorld.boy.root.visible && !currentWorld.boy.lyingInBed) {
         const b = currentWorld.boy;
         const minD = 0.72;
         const dx = player.pos.x - b.pos.x;
@@ -643,10 +806,19 @@ function animate(now) {
         }
       }
     }
+    // Update remote partner avatar when online & in the same zone
+    const showRemote = mp.isPartnerOnline() && remoteState.zone === currentWorld.name;
+    remoteAvatar.root.visible = showRemote;
+    if (showRemote) {
+      remoteAvatar.applyRemoteState(
+        remoteState.x, remoteState.y || 0, remoteState.z,
+        remoteState.yaw || 0, !!remoteState.moving, dt
+      );
+    }
     currentWorld.update(dt, elapsed, player.pos);
 
-    // Special Nighttime Bedroom Event: ONLY while in house_f2 at night!
-    if (currentWorld.name === 'house_f2' && currentWorld.boy) {
+    // Special Nighttime Bedroom Event: ONLY while in house_f2 at night & boy is NPC!
+    if (currentWorld.name === 'house_f2' && currentWorld.boy && currentWorld.boy.root.visible) {
       const boy = currentWorld.boy;
       if (isNight && bedroomNightState === 'idle' && !ui.isDialogueOpen() && !ui.isModalOpen()) {
         bedroomNightState = 'walking_to_player';
