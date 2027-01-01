@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pradera-ovejitas-v22';
+const CACHE_NAME = 'pradera-ovejitas-v23';
 
 const CORE_ASSETS = [
   './',
