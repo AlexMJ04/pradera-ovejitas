@@ -2208,12 +2208,12 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getPla
   }
 
   function createFireworksEngine(parent, opts = {}) {
-    const maxParts = opts.maxParts || 460;
-    const zMin = opts.zMin ?? -24;
-    const zMax = opts.zMax ?? -14;
-    const xSpread = opts.xSpread ?? 18;
-    const yMin = opts.yMin ?? 6.0;
-    const yMax = opts.yMax ?? 11.2;
+    const maxParts = opts.maxParts || 720;
+    const zMin = opts.zMin ?? -22;
+    const zMax = opts.zMax ?? -13;
+    const xSpread = opts.xSpread ?? 16;
+    const yMin = opts.yMin ?? 4.8;
+    const yMax = opts.yMax ?? 9.8;
     const sfxScale = opts.sfxScale ?? 1.0;
     const skyFlash = opts.skyFlash || null;
 
@@ -2225,19 +2225,21 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getPla
     pGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     pGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
+    // Crisp 64x64 incandescent glowing firework spark sprite
     const sc = document.createElement('canvas');
-    sc.width = 32; sc.height = 32;
+    sc.width = 64; sc.height = 64;
     const sctx = sc.getContext('2d');
-    const sg = sctx.createRadialGradient(16, 16, 1, 16, 16, 15);
-    sg.addColorStop(0, 'rgba(255,255,255,1)');
-    sg.addColorStop(0.35, 'rgba(255,245,210,0.88)');
-    sg.addColorStop(1, 'rgba(255,255,255,0)');
+    const sg = sctx.createRadialGradient(32, 32, 1, 32, 32, 31);
+    sg.addColorStop(0.0, 'rgba(255,255,255,1)');
+    sg.addColorStop(0.22, 'rgba(255,252,235,0.95)');
+    sg.addColorStop(0.55, 'rgba(255,230,170,0.45)');
+    sg.addColorStop(1.0, 'rgba(255,255,255,0)');
     sctx.fillStyle = sg;
-    sctx.fillRect(0, 0, 32, 32);
+    sctx.fillRect(0, 0, 64, 64);
     const spriteTex = new THREE.CanvasTexture(sc);
 
     const pMat = new THREE.PointsMaterial({
-      size: opts.pointSize || 0.52,
+      size: opts.pointSize || 1.35,
       map: spriteTex,
       vertexColors: true,
       transparent: true,
@@ -2245,14 +2247,17 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getPla
       depthWrite: false,
       sizeAttenuation: true,
     });
-    parent.add(new THREE.Points(pGeo, pMat));
+    const pointsObj = new THREE.Points(pGeo, pMat);
+    // CRITICAL: disable frustum culling so dynamic sky particles NEVER disappear!
+    pointsObj.frustumCulled = false;
+    parent.add(pointsObj);
 
     const particles = [];
     for (let i = 0; i < maxParts; i++) {
-      particles.push({ active: false, x: 0, y: -999, z: 0, vx: 0, vy: 0, vz: 0, r: 1, g: 1, b: 1, age: 0, life: 1 });
+      particles.push({ active: false, x: 0, y: -999, z: 0, vx: 0, vy: 0, vz: 0, r: 1, g: 1, b: 1, age: 0, life: 1, drag: 0.975, grav: 2.2, trail: false });
     }
     let nextIdx = 0;
-    function spawnParticle(x, y, z, vx, vy, vz, colorHex, life) {
+    function spawnParticle(x, y, z, vx, vy, vz, colorHex, life, drag = 0.975, grav = 2.2, trail = false) {
       const p = particles[nextIdx];
       nextIdx = (nextIdx + 1) % maxParts;
       const c = new THREE.Color(colorHex);
@@ -2261,51 +2266,71 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getPla
       p.vx = vx; p.vy = vy; p.vz = vz;
       p.r = c.r; p.g = c.g; p.b = c.b;
       p.age = 0; p.life = life;
+      p.drag = drag; p.grav = grav; p.trail = trail;
     }
 
     const PALETTES = [
-      [0xffd659, 0xfff3b0, 0xff9f43],
-      [0xff6fa8, 0xffb8d9, 0xffe066],
-      [0x56c2ff, 0xa8e6ff, 0xffffff],
-      [0xb67bff, 0xff94d2, 0xffe699],
-      [0x52e59b, 0xb5ffda, 0xffe066],
+      [0xffdf6b, 0xfff7cc, 0xff9f43], // Gold & Champagne
+      [0xff5c9e, 0xffb3d6, 0xffe066], // Rose & Gold
+      [0x4cc9ff, 0xa8e8ff, 0xffffff], // Electric Sky & Silver
+      [0xc07bff, 0xff8ad4, 0xffe89c], // Violet & Pink
+      [0x4be89c, 0xb8ffdb, 0xffe066], // Emerald & Gold
+      [0xff6b57, 0xffc86b, 0xffffff], // Warm Crimson & Gold
     ];
     const rockets = [];
-    let launchTimer = 0.2;
+    let launchTimer = 0.12;
 
     function launchRocket() {
       const palette = PALETTES[Math.floor(Math.random() * PALETTES.length)];
       const rx = (Math.random() - 0.5) * xSpread;
       const rz = zMin + Math.random() * (zMax - zMin);
       const targetY = yMin + Math.random() * (yMax - yMin);
-      rockets.push({ x: rx, y: 0.5, z: rz, vy: 9.5 + Math.random() * 2.8, targetY, palette });
-      if (sfxScale > 0) playFireworkLaunchSFX(0.06 * sfxScale);
+      rockets.push({ x: rx, y: 0.6, z: rz, vy: 10.5 + Math.random() * 3.0, targetY, palette });
+      if (sfxScale > 0) playFireworkLaunchSFX(0.07 * sfxScale);
     }
 
     function explodeRocket(r) {
-      const count = opts.burstCount || 44;
-      const isRing = Math.random() < 0.3;
+      const count = opts.burstCount || 64;
+      const kind = Math.random();
+      // Bright white incandescent core flash
+      for (let f = 0; f < 6; f++) {
+        spawnParticle(r.x + (Math.random() - 0.5) * 0.3, r.y + (Math.random() - 0.5) * 0.3, r.z, 0, 0, 0, 0xffffff, 0.25, 0.9, 0);
+      }
       for (let i = 0; i < count; i++) {
         const col = r.palette[i % r.palette.length];
-        let vx, vy, vz;
-        if (isRing) {
+        let vx, vy, vz, life = 1.5 + Math.random() * 0.7, drag = 0.972, grav = 2.1, trail = (i % 4 === 0);
+        if (kind < 0.28) {
+          // Crisp luminous ring burst
           const a = (i / count) * Math.PI * 2;
-          const spd = 3.8 + (Math.random() - 0.5) * 0.6;
+          const spd = 4.6 + (Math.random() - 0.5) * 0.7;
           vx = Math.cos(a) * spd; vy = Math.sin(a) * spd; vz = (Math.random() - 0.5) * 0.8;
-        } else {
+        } else if (kind < 0.58) {
+          // Golden Willow (long graceful drooping trails)
           const theta = Math.random() * Math.PI * 2;
           const phi = Math.acos(2 * Math.random() - 1);
-          const spd = 2.4 + Math.random() * 3.2;
+          const spd = 3.2 + Math.random() * 2.6;
+          vx = Math.sin(phi) * Math.cos(theta) * spd;
+          vy = Math.cos(phi) * spd + 0.8;
+          vz = Math.sin(phi) * Math.sin(theta) * spd;
+          life = 2.0 + Math.random() * 0.7;
+          drag = 0.968;
+          grav = 2.8;
+        } else {
+          // Double-layer Chrysanthemum (outer vivid shell + inner bright core)
+          const theta = Math.random() * Math.PI * 2;
+          const phi = Math.acos(2 * Math.random() - 1);
+          const isInner = i < count * 0.35;
+          const spd = isInner ? (2.0 + Math.random() * 1.1) : (4.2 + Math.random() * 1.8);
           vx = Math.sin(phi) * Math.cos(theta) * spd;
           vy = Math.cos(phi) * spd;
           vz = Math.sin(phi) * Math.sin(theta) * spd;
         }
-        spawnParticle(r.x, r.y, r.z, vx, vy, vz, col, 1.35 + Math.random() * 0.65);
+        spawnParticle(r.x, r.y, r.z, vx, vy, vz, col, life, drag, grav, trail);
       }
-      if (sfxScale > 0) playFireworkBoomSFX(0.18 * sfxScale);
+      if (sfxScale > 0) playFireworkBoomSFX(0.20 * sfxScale);
       if (skyFlash) {
         skyFlash.color.setHex(r.palette[0]);
-        skyFlash.intensity = 2.3;
+        skyFlash.intensity = 2.6;
         skyFlash.position.set(r.x * 0.4, r.y, r.z * 0.5);
       }
     }
@@ -2315,20 +2340,20 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getPla
         launchTimer -= dt;
         if (launchTimer <= 0) {
           launchRocket();
-          if (Math.random() < (opts.doubleChance ?? 0.3)) launchRocket();
-          launchTimer = (opts.intervalMin ?? 0.65) + Math.random() * (opts.intervalSpan ?? 0.65);
+          if (Math.random() < (opts.doubleChance ?? 0.38)) launchRocket();
+          launchTimer = (opts.intervalMin ?? 0.6) + Math.random() * (opts.intervalSpan ?? 0.6);
         }
         for (let i = rockets.length - 1; i >= 0; i--) {
           const rk = rockets[i];
           rk.y += rk.vy * dt;
-          spawnParticle(rk.x, rk.y, rk.z, (Math.random() - 0.5) * 0.3, -0.8, (Math.random() - 0.5) * 0.3, 0xffe9a3, 0.32);
+          spawnParticle(rk.x, rk.y, rk.z, (Math.random() - 0.5) * 0.35, -1.0, (Math.random() - 0.5) * 0.35, 0xffe9a3, 0.36, 0.95, 1.2);
           if (rk.y >= rk.targetY) {
             explodeRocket(rk);
             rockets.splice(i, 1);
           }
         }
         if (skyFlash && skyFlash.intensity > 0) {
-          skyFlash.intensity = Math.max(0, skyFlash.intensity - dt * 3.2);
+          skyFlash.intensity = Math.max(0, skyFlash.intensity - dt * 3.0);
         }
         const posArr = pGeo.attributes.position.array;
         const colArr = pGeo.attributes.color.array;
@@ -2341,10 +2366,18 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getPla
             posArr[i * 3 + 1] = -999;
             continue;
           }
-          p.vy -= 2.35 * dt;
-          p.vx *= 0.985; p.vz *= 0.985;
+          // Subtle sparkling trail behind main burst heads
+          if (p.trail && p.age < p.life * 0.65 && Math.random() < 0.28) {
+            spawnParticle(p.x, p.y, p.z, p.vx * 0.12, p.vy * 0.12 - 0.3, p.vz * 0.12, 0xfff0b8, 0.28, 0.94, 1.4, false);
+          }
+          p.vy -= p.grav * dt;
+          const dPow = Math.pow(p.drag, dt * 60);
+          p.vx *= dPow; p.vz *= dPow;
           p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
-          const fade = Math.max(0, 1 - (p.age / p.life));
+          const tNorm = p.age / p.life;
+          // Twinkle near end of life for realistic sparkling fade!
+          const twinkle = tNorm > 0.6 ? (0.65 + 0.35 * Math.sin(p.age * 38 + i)) : 1.0;
+          const fade = Math.max(0, (1 - tNorm * tNorm) * twinkle);
           posArr[i * 3] = p.x; posArr[i * 3 + 1] = p.y; posArr[i * 3 + 2] = p.z;
           colArr[i * 3] = p.r * fade; colArr[i * 3 + 1] = p.g * fade; colArr[i * 3 + 2] = p.b * fade;
         }
