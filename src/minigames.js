@@ -2585,16 +2585,16 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getPla
       addSphere(stageGroup, 0.06 + (i % 3) * 0.022, [sx, sy, sz], matStar, [1, 1, 1], 5, 5);
     }
 
-    const boy = createFarmerBoy({ pos: [-0.40, 0, -0.75], yawDeg: 180 });
+    const boy = createFarmerBoy({ pos: [-0.42, 0, -0.95], yawDeg: 180 });
     const girl = createFarmerPlayer();
-    girl.pos.set(0.40, 0, -0.75);
+    girl.pos.set(0.42, 0, -0.95);
     girl.visual.rotation.y = Math.PI;
     stageGroup.add(boy.root, girl.root);
-    boy.head.rotation.x = -0.26;
-    girl.headPivot.rotation.x = -0.26;
+    boy.head.rotation.x = -0.22;
+    girl.headPivot.rotation.x = -0.22;
 
     const fireworks = createFireworksEngine(stageGroup, {
-      maxParts: 460, zMin: -24, zMax: -14, xSpread: 18, yMin: 6.0, yMax: 11.4,
+      maxParts: 460, zMin: -23, zMax: -14, xSpread: 17, yMin: 4.8, yMax: 9.8,
       burstCount: 46, intervalMin: 0.65, intervalSpan: 0.65, doubleChance: 0.35,
       sfxScale: 1.0, skyFlash
     });
@@ -2628,8 +2628,9 @@ export function createMinigameManager({ scene, ui, audio, camera, player, getPla
 
         fireworks.update(dt);
 
-        camera.position.set(Math.sin(time * 0.15) * 0.35, 1.38, 2.35);
-        camera.lookAt(0, 4.3, -15);
+        // Pull camera further back so both farmers are clearly framed from behind watching the whole sky!
+        camera.position.set(Math.sin(time * 0.14) * 0.45, 2.15, 4.45);
+        camera.lookAt(0, 2.25, -10.5);
 
         const vIdx = Math.floor(elapsed / 7.0) % FIREWORKS_POEM.length;
         if (vIdx !== lastVerseIdx) {

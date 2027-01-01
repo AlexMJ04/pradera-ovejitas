@@ -597,16 +597,7 @@ export function createUI({ onJump, onAction, onToggleCycle, onFireworksClick }) 
       ok.className = 'btn-primary';
       ok.textContent = 'Esperar a las 12';
       ok.onclick = (ev) => { ev.stopPropagation(); modalBackdrop.classList.remove('open'); };
-      const testBtn = document.createElement('button');
-      testBtn.className = 'btn-secondary';
-      testBtn.textContent = 'Probar Fuegos Artificiales';
-      testBtn.onclick = (ev) => {
-        ev.stopPropagation();
-        modalBackdrop.classList.remove('open');
-        if (onFireworksClick) onFireworksClick();
-      };
       modalActions.appendChild(ok);
-      modalActions.appendChild(testBtn);
       modalBackdrop.classList.add('open');
     }
   });
